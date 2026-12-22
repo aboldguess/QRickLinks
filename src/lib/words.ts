@@ -1,0 +1,11 @@
+import crypto from 'node:crypto'
+// Friendly, easy to spell and safe to print on anything, in any order.
+const ADJ = `able agile airy alert amber ample apt autumn balmy bold brave breezy bright brisk bubbly calm candid careful cheery chief civic classic clean clear clever cosy crisp curious daily dapper daring dazzling dear deep early eager easy epic fair famous fancy fast fine first fluffy fond fresh friendly gentle giant gifted glad gleaming golden good grand great handy happy hardy hearty honest humble ideal jolly keen kind large lasting leafy light lively local loyal lucky lunar magic major merry mighty mild modern neat nice noble novel olive open patient perky pleasant plucky polite prime proud quick quiet rapid ready regal rosy royal rustic shiny silent silver simple smart smooth snappy snug solar sound spare speedy spring starry steady still sturdy summer sunny super swift tall tidy tiny true trusty upbeat vast vivid warm wide winter wise witty young zesty`.split(' ')
+const NOUN = `acorn anchor apple arrow badger bagel bakery balloon barn basket beacon beaver bell berry bicycle bird biscuit boat book bridge brook brush bucket button cabin candle canoe carrot castle cedar cherry cliff clock cloud clover comet compass copper corner cottage cricket daisy dolphin dragon drum eagle ember falcon feather ferry fiddle field finch flag forest fountain fox garden gate goose grape harbour hare hedge heron hill honey island jacket jigsaw juniper kettle kite koala ladder lagoon lantern leopard library lighthouse lion lobster lemon magpie maple market meadow melon mitten moon mountain muffin nest oak ocean orchard otter owl paddle panda parrot peach pebble penguin pepper piano pigeon pine planet plum pocket pond poppy puffin rabbit raven river robin rocket sail satchel seal shell shore sky sparrow spoon squirrel star stream sunrise swan teapot thistle tiger torch tower train tulip tunnel turtle valley violin wagon walnut whale willow window wolf wren`.split(' ')
+const pick = (a: string[]) => a[crypto.randomInt(a.length)]
+export function wordSlug() {
+  const a = pick(ADJ); let b = pick(ADJ); while (b === a) b = pick(ADJ)
+  return `${a}.${b}.${pick(NOUN)}`
+}
+const B62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+export const shortCode = (n = 6) => Array.from({ length: n }, () => B62[crypto.randomInt(62)]).join('')
