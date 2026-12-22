@@ -5,6 +5,9 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     strategy:
@@ -12,6 +15,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,13 +45,15 @@ jobs:
       - run: npm test
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Build, start and check HTTPS
         run: |
-          echo "DOMAIN=localhost" > .env
+          echo "DOMAIN=links.example" > .env
+          sed -i '1a local_certs' Caddyfile   # real certificates need a real domain, so Caddy signs its own here
           docker compose up -d --build
-          for i in $(seq 40); do curl -fsk https://localhost/healthz && ok=1 && break; sleep 1; done
+          for i in $(seq 40); do curl -fsk -m 5 --resolve links.example:443:127.0.0.1 https://links.example/healthz && ok=1 && break; sleep 1; done
           docker compose logs --tail 40
           test "$ok" = 1
-          if curl -fsk --resolve stranger.example:443:127.0.0.1 https://stranger.example/healthz; then echo "Gave a certificate to an unknown domain"; exit 1; fi
+          if curl -fsk -m 10 --resolve stranger.example:443:127.0.0.1 https://stranger.example/healthz; then echo "Gave a certificate to an unknown domain"; exit 1; fi
