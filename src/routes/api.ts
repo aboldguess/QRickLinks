@@ -30,7 +30,7 @@ async function input(c: Ctx): Promise<LinkInput> {
   const out: Record<string, unknown> = {}
   for (const k of ['url', 'slug', 'title', 'expired_url', 'gtin']) if (b[k] !== undefined) { if (typeof b[k] !== 'string') throw new InputError(`"${k}" has to be text.`); out[k] = b[k] }
   if (b.tags !== undefined) out.tags = Array.isArray(b.tags) ? b.tags.join(',') : String(b.tags)
-  if (b.paused !== undefined) out.paused = Boolean(b.paused)
+  if (b.paused !== undefined) { if (typeof b.paused !== 'boolean') throw new InputError('"paused" has to be true or false.'); out.paused = b.paused }
   for (const k of ['expires_at', 'password']) if (b[k] !== undefined) { if (b[k] !== null && typeof b[k] !== 'string') throw new InputError(`"${k}" has to be text or null.`); out[k] = b[k] || null }
   for (const k of ['utm', 'design']) if (b[k] !== undefined) { if (!b[k] || typeof b[k] !== 'object') throw new InputError(`"${k}" has to be an object.`); out[k] = b[k] }
   return out as LinkInput

@@ -127,6 +127,7 @@ test('the API', async () => {
   const r = await api('POST', '/links', { url: 'https://192.0.2.1', slug: 'api-one', tags: ['a', 'b'], design: { fg: '#123456', pattern: 'circle' } }); assert.equal(r.status, 201); const l = await r.json() as any
   assert.equal(l.link, `${HOST}/api-one`); assert.deepEqual(l.tags, ['a', 'b']); assert.equal(l.design.fg, '#123456')
   assert.equal((await api('PATCH', `/links/${l.id}`, { paused: true })).status, 200); assert.equal((await new Browser().go('/api-one')).status, 404)
+  assert.equal((await api('PATCH', `/links/${l.id}`, { paused: 'false' })).status, 422)
   assert.equal((await api('POST', '/links', { url: 5 })).status, 422); assert.equal((await api('POST', '/links', [])).status, 422)
   assert.equal(((await (await api('GET', `/links/${l.id}/stats`)).json()) as any).total, 0); assert.match(await (await api('GET', `/links/${l.id}/code.svg`)).text(), /^<svg/)
   assert.equal((await api('DELETE', `/links/${l.id}`)).status, 204); assert.equal((await api('GET', `/links/${l.id}`)).status, 404)
