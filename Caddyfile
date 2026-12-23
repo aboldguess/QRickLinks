@@ -1,0 +1,13 @@
+{
+	on_demand_tls {
+		# Certificates are only made for the site itself and for verified customer domains.
+		ask http://app:8080/internal/tls-check
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy app:8080
+}

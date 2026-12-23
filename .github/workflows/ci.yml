@@ -1,0 +1,59 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Start with the launcher while the port is busy
+        shell: bash
+        run: |
+          node -e 'require("net").createServer().listen(9000)' & blocker=$!
+          sleep 2
+          if [ "$RUNNER_OS" = Windows ]; then cmd //c "start.bat --local --port 9000 --data tmpdata" & else ./start.sh --local --port 9000 --data tmpdata & fi
+          for i in $(seq 60); do curl -fs http://127.0.0.1:9001/healthz && ok=1 && break; sleep 1; done
+          kill $blocker || true
+          test "$ok" = 1
+  oldest-node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0
+      - run: npm ci
+      - run: npm test
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, start and check HTTPS
+        run: |
+          echo "DOMAIN=links.example" > .env
+          sed -i '1a local_certs' Caddyfile   # real certificates need a real domain, so Caddy signs its own here
+          docker compose up -d --build
+          for i in $(seq 40); do curl -fsk -m 5 --resolve links.example:443:127.0.0.1 https://links.example/healthz && ok=1 && break; sleep 1; done
+          docker compose logs --tail 40
+          test "$ok" = 1
+          if curl -fsk -m 10 --resolve stranger.example:443:127.0.0.1 https://stranger.example/healthz; then echo "Gave a certificate to an unknown domain"; exit 1; fi

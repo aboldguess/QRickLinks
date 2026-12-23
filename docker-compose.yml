@@ -1,0 +1,30 @@
+# QRickLinks with automatic HTTPS, for your domain and for customers' own domains.
+# Put DOMAIN=example.com in .env, point the domain here, open ports 80 and 443, then: docker compose up -d
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "8080"
+      DATA_DIR: /data
+      TRUST_PROXY: "1"
+      PUBLIC_URL: https://${DOMAIN:?Put DOMAIN=your-domain in .env}
+    volumes:
+      - data:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+volumes:
+  data:
+  certificates:

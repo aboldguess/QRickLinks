@@ -1,0 +1,10 @@
+node_modules
+data
+.git
+.env
+Dockerfile
+docker-compose.yml
+Caddyfile
+test
+.github
+*.db

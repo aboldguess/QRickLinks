@@ -1,0 +1,35 @@
+{
+  "name": "qricklinks",
+  "version": "2.0.0",
+  "description": "Short links and QR codes you can change after they are printed.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node server.ts",
+    "dev": "node --watch server.ts --local",
+    "admin": "node scripts/make-admin.ts",
+    "import-legacy": "node scripts/import-legacy.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@ip-location-db/geo-whois-asn-country-mmdb": "^2.3.2026061719",
+    "@resvg/resvg-js": "^2.6.2",
+    "bwip-js": "^4.11.4",
+    "hono": "^5.0.5",
+    "mmdb-lib": "^3.0.5",
+    "nodemailer": "^11.0.1",
+    "qrcode-generator": "^2.0.4",
+    "stripe": "^23.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "typescript": "^7.1.2",
+    "zxing-wasm": "^3.1.9"
+  }
+}
