@@ -5,6 +5,7 @@ import { randomToken, tooMany } from '../lib/auth.ts'
 import { codeSvg, linkSvg, payload, toPng } from '../lib/codes.ts'
 import { checkLink, suggestFix } from '../lib/health.ts'
 import { cleanDesign, createLink, deleteLink, InputError, listLinks, ownLink, updateLink, UTM_FIELDS, type Design, type Link, type LinkInput } from '../lib/links.ts'
+import { CREDIT_TEXT } from '../lib/geo.ts'
 import { LimitError, limitsFor, requireFlag } from '../lib/plans.ts'
 import { stats } from '../lib/visits.ts'
 import { bulkPage, domainsPage, linkBase, linksPage, resultsPage, settingsPage, stylePage, stylesPage } from '../views/app.ts'
@@ -60,7 +61,7 @@ r.get('/links/:id{[0-9]+}/visits.csv', (c) => {
   const l = mine(c); if (!l) return c.notFound()
   requireFlag(c.get('user')!, 'export')
   const L = limitsFor(c.get('user')!), since = new Date(Date.now() - L.stats_days * 864e5).toISOString()
-  return sendCsv(c, `${l.slug}-visits.csv`, [['time (UTC)', 'type', 'country', ...(L.cities ? ['region', 'city'] : []), 'device', 'system', 'browser', 'came from'], ...all('SELECT * FROM visits WHERE link_id = ? AND at > ? ORDER BY id', l.id, since).map((v) => [v.at, v.kind, v.country, ...(L.cities ? [v.region, v.city] : []), v.device, v.os, v.browser, v.referrer])])
+  return sendCsv(c, `${l.slug}-visits.csv`, [['time (UTC)', 'type', 'country', ...(L.cities ? ['region', `city (${CREDIT_TEXT})`] : []), 'device', 'system', 'browser', 'came from'], ...all('SELECT * FROM visits WHERE link_id = ? AND at > ? ORDER BY id', l.id, since).map((v) => [v.at, v.kind, v.country, ...(L.cities ? [v.region, v.city] : []), v.device, v.os, v.browser, v.referrer])])
 })
 r.post('/links/:id{[0-9]+}/check', async (c) => {
   const l = mine(c); if (!l) return c.notFound()

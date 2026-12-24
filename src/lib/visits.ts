@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { all, get, now, run, tx } from '../db.ts'
-import { locate } from './geo.ts'
+import { KEEP_DAYS, locate, noteCitySaved } from './geo.ts'
 import { internal, saveInternal } from './settings.ts'
 import type { Link } from './links.ts'
 
@@ -30,6 +30,7 @@ export function recordVisit(link: Link, kind: 'scan' | 'click', v: { ip: string;
   try { ref = v.referrer ? new URL(v.referrer).hostname.replace(/^www\./, '').slice(0, 100) : '' } catch { /* not an address */ }
   const a = readAgent(v.ua), p = locate(v.ip)
   tx(() => {
+    if (p.city) noteCitySaved()
     run('INSERT INTO visits (link_id, at, kind, visitor, country, region, city, lat, lon, device, os, browser, referrer) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', link.id, now(), kind, visitorId(v.ip, v.ua, link.id), p.country, p.region, p.city, p.lat, p.lon, a.device, a.os, a.browser, ref)
     run(kind === 'scan' ? 'UPDATE links SET scans = scans + 1 WHERE id = ?' : 'UPDATE links SET clicks = clicks + 1 WHERE id = ?', link.id)
   })
@@ -69,4 +70,4 @@ export function stats(scope: { linkId: number } | { userId: number }, days: numb
   }
 }
 
-export const purgeOldVisits = () => run('DELETE FROM visits WHERE at < ?', new Date(Date.now() - 760 * 864e5).toISOString())
+export const purgeOldVisits = () => run('DELETE FROM visits WHERE at < ?', new Date(Date.now() - KEEP_DAYS * 864e5).toISOString())

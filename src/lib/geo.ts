@@ -13,7 +13,10 @@ export interface Place { country: string; region: string; city: string; lat: num
 /** Tests point these somewhere else. */
 export const source = { url: 'https://download.maxmind.com/geoip/databases/GeoLite2-City/download?suffix=tar.gz', maxAgeDays: 30 }
 export const ATTRIBUTION = 'This product includes GeoLite Data created by MaxMind, available from'
+export const CREDIT_TEXT = `${ATTRIBUTION} https://www.maxmind.com.`
 
+/** How long visits are kept. */
+export const KEEP_DAYS = 760
 const HOUR = 36e5
 let countries: Reader<any> | undefined, cities: Reader<any> | undefined, folder = '', job: Promise<string> | undefined
 const file = () => path.join(folder, 'GeoLite2-City.mmdb')
@@ -38,6 +41,10 @@ export function locate(ip: string): Place {
 
 export const hasKeys = () => Boolean(setting('maxmind_account_id') && setting('maxmind_license_key'))
 export const citiesReady = () => Boolean(cities)
+/** Notes the day a town was last saved with a visit. */
+export const noteCitySaved = () => { const day = now().slice(0, 10); if (internal('geo_used') !== day) saveInternal('geo_used', day) }
+/** True while towns are being saved or still held, which can be up to two years after lookups are turned off. */
+export const citiesHeld = () => citiesReady() || (internal('geo_used') ?? '') >= new Date(Date.now() - KEEP_DAYS * 864e5).toISOString().slice(0, 10)
 export const geoStatus = () => ({ ready: citiesReady(), working: Boolean(job), problem: internal('geo_problem') ?? '', checked: internal('geo_checked') ?? '', built: cities ? (cities.metadata.buildEpoch as Date).toISOString() : '' })
 
 const age = (r: Reader<any>) => (Date.now() - (r.metadata.buildEpoch as Date).getTime()) / 864e5

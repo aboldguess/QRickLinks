@@ -146,7 +146,7 @@ curl https://example.com/api/v1/links -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" -d '{"url":"https://example.com/menu","title":"Menu"}'
 ```
 
-`GET`, `PATCH` and `DELETE` work on `/api/v1/links/:id`. Add `/stats?days=30`, `/code.svg` or `/code.png` for results and codes. Results include `cities` on plans that have them.
+`GET`, `PATCH` and `DELETE` work on `/api/v1/links/:id`. Add `/stats?days=30`, `/code.svg` or `/code.png` for results and codes. On plans that have them, results include `cities`, with a `cities_credit` line to show wherever you show the towns.
 
 ## Work on it
 

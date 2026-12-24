@@ -6,7 +6,7 @@ import { COUNT_LABELS, FLAG_LABELS, plans, price, type Plan } from '../lib/plans
 import { money, setting } from '../lib/settings.ts'
 import { GUIDES } from './guides.ts'
 import { field, num, page, type Ctx } from './layout.ts'
-import { citiesReady } from '../lib/geo.ts'
+import { citiesHeld, citiesReady } from '../lib/geo.ts'
 import { barChart, credit } from './charts.ts'
 
 const sampleCode = (text: string, design = {}) => raw(renderQr(qrcode, text, { ...design }))
@@ -43,7 +43,7 @@ const faq = () => html`<div class="faq">
   <details><summary>What happens to my printed codes if I stop paying?</summary><p>They keep working and keep sending people to the right place. You go back to the free plan, which limits new links and how far back you can see results. It never switches off what you have already printed.</p></details>
   <details><summary>How can a printed code change where it goes?</summary><p>The code holds a short address on this site, not your final address. When someone scans it, we look up where you want it to go today and send them there.</p></details>
   <details><summary>Do people need an app to scan it?</summary><p>No. The camera on any recent iPhone or Android phone reads QR codes by itself.</p></details>
-  <details><summary>What do you record when someone scans?</summary><p>The time, the country${citiesReady() ? ', the nearest town or city we can work out' : ''}, the type of phone or browser, and the website they came from if there is one. We do not store IP addresses and we do not put cookies on your visitors.</p>${citiesReady() ? credit : ''}</details>
+  <details><summary>What do you record when someone scans?</summary><p>The time, the country${citiesHeld() ? ', the nearest town or city we can work out' : ''}, the type of phone or browser, and the website they came from if there is one. We do not store IP addresses and we do not put cookies on your visitors.</p>${citiesHeld() ? credit : ''}</details>
   <details><summary>Can I make a code without an account?</summary><p>Yes. The maker at the top of the home page is free to use and works in your browser. Codes made that way are fixed: they cannot be changed or counted later.</p></details></div>`
 
 export function home(c: Ctx) {
@@ -117,7 +117,7 @@ export function legalPage(c: Ctx, which: 'terms' | 'privacy') {
     <h2>Keeping the service running</h2><p>We work to keep links available but cannot promise the service will never be interrupted. If we ever have to close it, we will give account holders at least 90 days' notice and a way to export their links.</p>
     <h2>Contact</h2><p>Write to ${contact}.</p>`
     : html`<h1>Privacy</h1><p>${who} is responsible for the information described here.</p>
-    <h2>If you scan or click a link</h2><p>We record the time, the country${citiesReady() ? ', the approximate town or city' : ''}, the type of device and browser, and the website you came from. We use your IP address for a moment to work out ${citiesReady() ? 'the country and town' : 'the country'} and to count repeat visits within the same day, and then discard it. ${citiesReady() ? 'We look it up on our own server and do not send it to anyone. ' : ''}We do not store it, we do not set cookies, and we cannot tell who you are. These records are deleted after about two years.</p>${citiesReady() ? credit : ''}
+    <h2>If you scan or click a link</h2><p>We record the time, the country${citiesHeld() ? ', the approximate town or city' : ''}, the type of device and browser, and the website you came from. We use your IP address for a moment to work out ${citiesHeld() ? 'the country and town' : 'the country'} and to count repeat visits within the same day, and then discard it. ${citiesHeld() ? 'We look it up on our own server and do not send it to anyone. ' : ''}We do not store it, we do not set cookies, and we cannot tell who you are. These records are deleted after about two years.</p>${citiesHeld() ? credit : ''}
     <h2>If you have an account</h2><p>We store your email address, your name if you give one, a scrambled copy of your password, and the links and pictures you add. We use one cookie to keep you logged in. ${billingReady() ? 'Payments are handled by Stripe, and we never see your card number.' : ''}</p>
     <h2>Checking destinations</h2><p>Our server visits the pages your links point to, to show their titles and tell you if they stop working.</p>
     <h2>Your choices</h2><p>You can download your links or delete your account from your account page. Deleting it removes your links and their figures straight away. For anything else, or to complain, write to ${contact}. In the UK you can also contact the Information Commissioner's Office.</p>`

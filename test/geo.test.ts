@@ -73,16 +73,17 @@ test('towns show on paid plans, with MaxMind credited, and the address is not ke
   const page = await b.text(`/links/${l.id}`)
   assert.match(page, /London, United Kingdom/); assert.match(page, /Milton, United States/); assert.match(page, /class="closeup"/); assert.match(page, /Towns and cities: United Kingdom/)
   assert.match(page, /1 visit could not be placed/); assert.match(page, /GeoLite Data created by MaxMind/)
-  assert.match(await b.text(`/links/${l.id}/visits.csv`), /region,city.*England,London/s)
+  assert.match(await b.text(`/links/${l.id}/visits.csv`), /region,"city \(This product includes GeoLite Data.*England,London/s)
   run("UPDATE users SET plan_id = (SELECT id FROM plans WHERE name = 'Free') WHERE email = 'pro@shop.test'")
   const free = await b.text(`/links/${l.id}`); assert.doesNotMatch(free, /London|Milton/); assert.match(free, /which towns and cities.*Upgrade/s)
   assert.doesNotMatch(await b.text('/account/export.json'), /London/)
   run("UPDATE plans SET limits = json_set(limits, '$.api', json('true')) WHERE name = 'Free'")
   const key = (await (await b.post('/account/keys', { name: 'x' })).text()).match(/qrl_[\w-]+/)![0], api = () => new Browser().go(`/api/v1/links/${l.id}/stats`, { headers: { authorization: `Bearer ${key}` } }).then((r) => r.json()) as Promise<any>
   assert.deepEqual((await api()).cities, [])
-  run("UPDATE plans SET limits = json_set(limits, '$.cities', json('true')) WHERE name = 'Free'"); assert.equal((await api()).cities[0].name, 'London')
+  run("UPDATE plans SET limits = json_set(limits, '$.cities', json('true')) WHERE name = 'Free'"); { const s = await api(); assert.equal(s.cities[0].name, 'London'); assert.match(s.cities_credit, /MaxMind/) }
   const v = new Browser(); assert.match(await v.text('/privacy'), /approximate town or city/); assert.match(await v.text('/pricing'), /Towns and cities on the map/)
-  await stopGeo(); assert.doesNotMatch(await v.text('/privacy'), /town or city/); assert.doesNotMatch(await v.text('/pricing'), /Towns and cities on the map/)
+  await stopGeo(); assert.match(await v.text('/privacy'), /town or city.*MaxMind/s, 'towns already saved are still declared'); assert.doesNotMatch(await v.text('/pricing'), /Towns and cities on the map/)
+  saveInternal('geo_used', '2020-01-01'); assert.doesNotMatch(await v.text('/privacy'), /town or city/)
 })
 test('the admin page explains mistakes and never shows the key', async () => {
   const boss = await owner(), send = async (id: string, key: string) => { const r = await boss.post('/admin/map', { maxmind_account_id: id, maxmind_license_key: key }); return r.status === 422 ? r.text() : '' }
