@@ -5,11 +5,13 @@ import { Hono } from 'hono'
 import { backupTo, get, isUniqueError, now, run } from '../db.ts'
 import { endAllSessions, hashPassword, randomToken, userById } from '../lib/auth.ts'
 import { InputError } from '../lib/links.ts'
+import { checkKeys, geoStatus, hasKeys, locate, MaxMindError, stopGeo, updateCities } from '../lib/geo.ts'
 import { sendMail } from '../lib/mail.ts'
 import { COUNT_LABELS, FLAG_LABELS, freePlan, planById, plans } from '../lib/plans.ts'
 import { DEFAULTS, envValue, SECRET_KEYS, saveSetting, setting, type SettingKey } from '../lib/settings.ts'
-import { linksAdmin, overview, plansPage, settingsAdmin, userPage, usersPage } from '../views/admin.ts'
-import type { Env } from '../views/layout.ts'
+import { linksAdmin, mapAdmin, overview, plansPage, settingsAdmin, userPage, usersPage } from '../views/admin.ts'
+import { isPrivate } from '../lib/web.ts'
+import type { Ctx, Env } from '../views/layout.ts'
 import { publicAddress } from './account.ts'
 import { back, flash, form, needAdmin } from './helpers.ts'
 
@@ -78,6 +80,35 @@ r.post('/admin/plans/:id/delete', (c) => {
   if (p.id === freePlan().id || get('SELECT 1 FROM users WHERE plan_id = ?', p.id)) throw new InputError('People are on this plan. Hide it instead.')
   run('DELETE FROM plans WHERE id = ?', p.id); flash(c, `${p.name} deleted.`); return c.redirect('/admin/plans')
 })
+
+const mapPage = (c: Ctx, typed = '', error = '') => mapAdmin(c, isPrivate(c.get('ip')) ? null : locate(c.get('ip')), typed, error)
+r.get('/admin/map', (c) => mapPage(c))
+r.post('/admin/map', async (c) => {
+  const f = await form(c), tidy = (k: string) => f.text(k).replace(/\s/g, '')
+  const id = envValue('maxmind_account_id') ?? tidy('maxmind_account_id'), key = envValue('maxmind_license_key') ?? (tidy('maxmind_license_key') || setting('maxmind_license_key'))
+  const no = (why: string) => mapPage(c, id.slice(0, 100), why)
+  if (!/^\d{1,12}$/.test(id)) return no(id.includes('@') ? 'That is your email address. The account ID is a number, shown near the top of Account Information (step 2).' : 'The account ID is only numbers. You may have put the license key in the wrong box.')
+  if (!key) return no('Paste your license key as well (step 3).')
+  if (!/^\w{10,100}$/.test(key)) return no('That does not look like a whole license key. It is a long mix of letters and numbers. Copy all of it (step 3).')
+  let later = ''
+  try { await checkKeys(id, key) } catch (e) {
+    // Wrong details are not saved. If MaxMind just cannot be reached, keep them and try again later.
+    if (!(e instanceof MaxMindError) || e.refused) return no((e as Error).message)
+    later = e.message
+  }
+  if (!envValue('maxmind_account_id')) saveSetting('maxmind_account_id', id)
+  if (!envValue('maxmind_license_key')) saveSetting('maxmind_license_key', key)
+  void updateCities().catch((e) => console.error('City database:', e))
+  flash(c, later ? `Saved, but not tested yet. ${later}` : 'MaxMind accepted your details.', later ? 'warn' : 'good'); return c.redirect('/admin/map')
+})
+r.post('/admin/map/update', async (c) => {
+  if (!hasKeys()) throw new InputError('Add your MaxMind details first.')
+  // Quick when there is nothing new. Otherwise the page shows the download.
+  await Promise.race([updateCities(), new Promise((r) => setTimeout(r, 3000))])
+  const g = geoStatus(); if (!g.working && !g.problem) flash(c, 'You have the newest version.')
+  return c.redirect('/admin/map')
+})
+r.post('/admin/map/off', async (c) => { saveSetting('maxmind_account_id', ''); saveSetting('maxmind_license_key', ''); await stopGeo(); flash(c, 'Towns and cities are off, and your MaxMind details are deleted.'); return c.redirect('/admin/map') })
 
 r.get('/admin/settings', (c) => settingsAdmin(c))
 r.post('/admin/settings', async (c) => {

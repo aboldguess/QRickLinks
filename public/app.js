@@ -40,3 +40,6 @@ for (const i of document.querySelectorAll('input[data-utc]')) {
   if (i.dataset.utc) { const d = new Date(i.dataset.utc); i.value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16) }
   i.form.addEventListener('formdata', (e) => { if (i.value) e.formData.set(i.name, new Date(i.value).toISOString()) })
 }
+// Pages that are waiting for something reload themselves, unless someone is typing.
+const wait = document.querySelector('[data-refresh]')
+if (wait) setInterval(() => { if (!document.activeElement?.matches('input')) location.reload() }, wait.dataset.refresh * 1000)

@@ -4,10 +4,13 @@ import { billingReady, isTestMode } from '../lib/billing.ts'
 import { mailReady } from '../lib/mail.ts'
 import { COUNT_LABELS, FLAG_LABELS, planById, type Limits, type Plan } from '../lib/plans.ts'
 import { envValue, money, SECRET_KEYS, setting, type SettingKey } from '../lib/settings.ts'
+import { citiesReady, geoStatus, hasKeys } from '../lib/geo.ts'
 import { all, get } from '../db.ts'
+import { countryName } from '../lib/visits.ts'
+import { credit } from './charts.ts'
 import { bareUrl, checkbox, date, field, num, page, plural, select, type Ctx } from './layout.ts'
 
-const sub = (here: string) => { const reports = get('SELECT count(*) AS n FROM reports WHERE resolved_at IS NULL')!.n; return html`<nav class="subnav" aria-label="Admin">${[['', 'Overview'], ['users', 'People'], ['links', reports ? `Links and reports (${reports})` : 'Links and reports'], ['plans', 'Plans and offers'], ['settings', 'Settings']].map(([k, l]) => html`<a href="/admin${k ? '/' + k : ''}" ${k === here ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>` }
+const sub = (here: string) => { const reports = get('SELECT count(*) AS n FROM reports WHERE resolved_at IS NULL')!.n; return html`<nav class="subnav" aria-label="Admin">${[['', 'Overview'], ['users', 'People'], ['links', reports ? `Links and reports (${reports})` : 'Links and reports'], ['plans', 'Plans and offers'], ['map', 'Visitor map'], ['settings', 'Settings']].map(([k, l]) => html`<a href="/admin${k ? '/' + k : ''}" ${k === here ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>` }
 const PAYING = `sub_status IN ('active','trialing','past_due') AND stripe_subscription IS NOT NULL`
 
 export function overview(c: Ctx) {
@@ -21,6 +24,7 @@ export function overview(c: Ctx) {
     [mailReady(), 'Connect an email server', '/admin/settings#email', 'Needed for password resets, confirming new accounts and broken-link alerts.'],
     [billingReady() && !isTestMode(), 'Connect Stripe to take payments', '/admin/settings#money', billingReady() ? 'Stripe is in test mode. Swap in your live key when you are ready.' : 'Until then, people who choose a paid plan join a waiting list.'],
     [Boolean(setting('stripe_webhook_secret')), 'Add the Stripe webhook', '/admin/settings#money', 'So renewals and cancellations arrive at once.'],
+    [citiesReady(), hasKeys() ? 'Fix the visitor map' : 'Turn on towns and cities', '/admin/map', hasKeys() ? geoStatus().problem || 'The city database has not been downloaded yet.' : 'Optional and free. Paid plans then show which towns people scan from.'],
     [Boolean(setting('business_name') && setting('support_email')), 'Add your business name and support email', '/admin/settings', 'They appear in the terms and privacy pages. Read both pages before you launch.'],
   ]
   const interest = all('SELECT p.name, count(*) AS n FROM plan_interest i JOIN plans p ON p.id = i.plan_id GROUP BY p.id ORDER BY n DESC')
@@ -113,5 +117,45 @@ export function settingsAdmin(c: Ctx) {
     <section class="section"><div><h2>Log in with Google</h2><p>Optional. In Google Cloud, allow this redirect address: <span class="break">${c.get('base')}/google/callback</span></p></div><div>${f('Client ID', 'google_client_id')}${f('Client secret', 'google_client_secret')}</div></section>
     <button class="button">Save settings</button></form>
     <form method="post" action="/admin/test-email" style="margin-top:2.5rem;max-width:26rem">${field('Send a test email to', 'to', c.get('user')!.email, { type: 'email', required: true })}<button class="button line">Send test</button></form>`,
+  })
+}
+
+const out = (href: string, label: string) => html`<a href="${href}" target="_blank" rel="noopener">${label}</a>`
+export function mapAdmin(c: Ctx, here: { country: string; city: string } | null, typed = '', error = '') {
+  const g = geoStatus(), keys = hasKeys(), fixedId = Boolean(envValue('maxmind_account_id')), fixedKey = Boolean(envValue('maxmind_license_key')), fixed = fixedId && fixedKey
+  const inEnv = 'Set in the server\'s environment, so it cannot be changed here.'
+  const state = g.working ? html`<div class="note" role="status" data-refresh="4"><p><strong>Downloading the city database.</strong> It is tens of megabytes, so it can take a few minutes. This page updates by itself.</p></div>`
+    : g.ready ? html`<div class="note"><p><span class="state ok"></span> <strong>It is working.</strong> ${here?.city ? html`You appear to be in or near ${here.city}, ${countryName(here.country)}.` : here ? 'Your own connection could not be placed in a town, which is normal for some connections.' : 'You are on the same network as this server, so your own town cannot be looked up. Scan a code with a phone on mobile data to try it.'}</p>
+        <p>City database from ${date(g.built)}, last checked ${g.checked ? date(g.checked) : 'never'}. New versions are fetched for you, usually twice a week.</p></div>`
+    : keys && !g.problem ? html`<div class="note"><p>Your details are saved. The download starts within ten minutes, or press "Check for a new version now".</p></div>` : ''
+  return page(c, {
+    title: 'Visitor map', nav: 'admin', status: error ? 422 : 200, body: html`<h1>Visitor map</h1>${sub('map')}
+    <p>Countries always work. To show towns and cities as well, this server needs a free database from a company called MaxMind. Set it up once and it looks after itself.</p>
+    ${error ? html`<div class="note bad" role="alert"><p>${error}</p></div>` : ''}${state}${!g.working && keys && g.problem ? html`<div class="note ${g.ready ? 'warn' : 'bad'}" role="alert"><p>${g.problem}</p>${g.ready ? html`<p>The copy we already have still works. MaxMind's licence means it has to be deleted when it is 30 days old.</p>` : ''}</div>` : ''}
+    ${keys && !g.working ? html`<div class="actions" style="margin-bottom:2rem"><form method="post" action="/admin/map/update"><button class="button line small">Check for a new version now</button></form>${fixedId || fixedKey ? '' : html`<form method="post" action="/admin/map/off" data-sure="Turn off towns and cities? This deletes the database and your MaxMind details from this server. Towns already saved with visits stay."><button class="button line small">Turn off</button></form>`}</div>` : ''}
+    <details ${keys && !error ? '' : 'open'}><summary>${keys ? 'Setup steps, or change your details' : 'Set it up: five steps, about ten minutes'}</summary>
+    <ol class="steps">
+      <li><h2>Make a free MaxMind account</h2><p>Open ${out('https://www.maxmind.com/en/geolite2/signup', 'the MaxMind GeoLite sign-up page')}. It opens in a new tab, so this page stays here.</p><p>Fill in your name, company, industry, country and email. If you have no company, your site's name will do. You do not need a payment card. If MaxMind sends you an email, follow its instructions to finish the account.</p></li>
+      <li><h2>Copy your account ID</h2><p>Log in to MaxMind, then open ${out('https://www.maxmind.com/en/accounts/current/edit', 'Account Information')}. Your account ID is the <strong>number</strong> near the top. It is not your email address.</p><p>Paste it into the first box in step 4.</p></li>
+      <li><h2>Make a license key</h2><p>Open ${out('https://www.maxmind.com/en/accounts/current/license-key', 'Manage License Keys')} and press <strong>Generate new license key</strong>. Type any name, such as "QR codes", and press <strong>Confirm</strong>.</p>
+        <p class="note warn"><strong>MaxMind shows the key only once.</strong> Copy it before you close that page. If you lose it, nothing is broken: make another one.</p></li>
+      <li><h2>Paste both here</h2><form method="post" action="/admin/map" style="max-width:30rem">
+        ${field('Account ID', 'maxmind_account_id', typed || setting('maxmind_account_id'), { required: true, hint: fixedId ? inEnv : 'Only numbers, such as 123456', attrs: `inputmode="numeric" autocomplete="off" ${fixedId ? 'disabled' : ''}` })}
+        ${field('License key', 'maxmind_license_key', '', { type: 'password', required: !setting('maxmind_license_key'), hint: fixedKey ? inEnv : setting('maxmind_license_key') ? 'Saved. Leave blank to keep it.' : 'A long mix of letters and numbers', attrs: `autocomplete="off" ${fixedKey ? 'disabled' : ''}` })}
+        ${fixed ? '' : html`<button class="button">Save and test</button>`}</form></li>
+      <li><h2>Check it worked</h2><p>We ask MaxMind if your details are right and tell you straight away. Then the database downloads, and a green dot at the top of this page says "It is working". Towns appear for new visits from then on. Older visits keep only their country.</p></li>
+    </ol></details>
+    <details><summary>If something goes wrong</summary><ul>
+      <li><strong>"MaxMind did not accept that account ID and license key."</strong> The account ID is the number, and the license key is the long one. Copy each again. If you only just made the key, wait five minutes.</li>
+      <li><strong>"This server could not reach MaxMind."</strong> The server needs to be online. If you run a strict firewall, allow HTTPS to download.maxmind.com and to addresses ending in r2.cloudflarestorage.com.</li>
+      <li><strong>Every visitor is in the same town, or none has one.</strong> A proxy on another machine may be hiding their addresses. Start the app with <code>--trust-proxy</code>, but only if everything reaches it through that proxy.</li>
+      <li><strong>A visit is in the wrong town.</strong> That is normal. The internet only gives a rough idea of place, and phones on mobile data often appear in a big city some way off.</li></ul></details>
+    <details><summary>Privacy, cost and the licence</summary><ul>
+      <li>The lookup happens on this server. Visitors' addresses are never sent to MaxMind, and are thrown away once the town is known.</li>
+      <li>We save the name of the town and a point rounded to about 10 km. Your privacy page now says so by itself when this is on.</li>
+      <li>The database is free. In return, MaxMind asks for its name to be shown wherever the towns are, which we do for you, and for old copies to be deleted, which we also do.</li>
+      <li>By downloading it you accept ${out('https://www.maxmind.com/en/geolite/eula', 'MaxMind\'s licence')}. Never use it to try to find a particular person or home. If you sell paid plans, read ${out('https://support.maxmind.com/hc/en-us/articles/4408936690075', 'MaxMind\'s page on showing its data to customers')} too.</li>
+      <li>Choose which plans see towns in <a href="/admin/plans">Plans and offers</a>. Pro and Business do to begin with.</li></ul></details>
+    <div style="margin-top:1.5rem">${credit}</div>`,
   })
 }

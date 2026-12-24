@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import { get, now, run } from '../db.ts'
 import { sha256, tooMany, userById } from '../lib/auth.ts'
+import { CREDIT_TEXT } from '../lib/geo.ts'
 import { createLink, deleteLink, InputError, listLinks, ownLink, updateLink, type Link, type LinkInput } from '../lib/links.ts'
 import { limitsFor, requireFlag } from '../lib/plans.ts'
 import { stats } from '../lib/visits.ts'
@@ -46,7 +47,7 @@ r.post('/api/v1/links', async (c) => { const l = await createLink(c.get('user')!
 r.get('/api/v1/links/:id{[0-9]+}', (c) => { const l = mine(c); return l ? c.json(show(c, l)) : missing(c) })
 r.patch('/api/v1/links/:id{[0-9]+}', async (c) => { const l = mine(c); if (!l) return missing(c); const s = await updateLink(c.get('user')!, l, await input(c), ourHosts(c)); if (s.url !== l.url) checkSoon(s); return c.json(show(c, s)) })
 r.delete('/api/v1/links/:id{[0-9]+}', (c) => { const l = mine(c); if (!l) return missing(c); deleteLink(l); return c.body(null, 204) })
-r.get('/api/v1/links/:id{[0-9]+}/stats', (c) => { const l = mine(c); return l ? c.json(stats({ linkId: l.id }, Math.min(limitsFor(c.get('user')!).stats_days, Math.max(1, Math.trunc(Number(c.req.query('days'))) || 30)))) : missing(c) })
+r.get('/api/v1/links/:id{[0-9]+}/stats', (c) => { const l = mine(c); if (!l) return missing(c); const L = limitsFor(c.get('user')!); const s = stats({ linkId: l.id }, Math.min(L.stats_days, Math.max(1, Math.trunc(Number(c.req.query('days'))) || 30)), L.cities); return c.json(s.cities.length ? { ...s, cities_credit: CREDIT_TEXT } : s) })
 r.get('/api/v1/links/:id{[0-9]+}/code.svg', (c) => { const l = mine(c); return l ? sendCode(c, l, 'svg') : missing(c) })
 r.get('/api/v1/links/:id{[0-9]+}/code.png', (c) => { const l = mine(c); return l ? sendCode(c, l, 'png') : missing(c) })
 r.all('/api/*', (c) => c.json({ error: 'There is nothing at that address.' }, 404))

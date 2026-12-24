@@ -10,9 +10,10 @@ export const DEFAULTS = {
   smtp_host: '', smtp_port: '587', smtp_user: '', smtp_pass: '', smtp_from: '', reset_hours: '1',
   stripe_secret: '', stripe_webhook_secret: '', stripe_tax: 'off',
   google_client_id: '', google_client_secret: '',
+  maxmind_account_id: '', maxmind_license_key: '',
 }
 export type SettingKey = keyof typeof DEFAULTS
-export const SECRET_KEYS = new Set<SettingKey>(['smtp_pass', 'stripe_secret', 'stripe_webhook_secret', 'google_client_secret'])
+export const SECRET_KEYS = new Set<SettingKey>(['smtp_pass', 'stripe_secret', 'stripe_webhook_secret', 'google_client_secret', 'maxmind_license_key'])
 
 // An environment variable of the same name in capitals wins over the admin screen.
 export const envValue = (key: SettingKey) => process.env[key.toUpperCase()] || undefined

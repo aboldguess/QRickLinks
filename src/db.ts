@@ -47,6 +47,12 @@ CREATE TABLE usage (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASC
 CREATE TABLE payments (id TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, at TEXT NOT NULL) STRICT;
 CREATE TABLE reports (id INTEGER PRIMARY KEY, link_id INTEGER REFERENCES links(id) ON DELETE CASCADE, reason TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, resolved_at TEXT) STRICT;
 CREATE TABLE plan_interest (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE, at TEXT NOT NULL, PRIMARY KEY (user_id, plan_id)) STRICT;
+`, `
+ALTER TABLE visits ADD COLUMN region TEXT NOT NULL DEFAULT '';
+ALTER TABLE visits ADD COLUMN city TEXT NOT NULL DEFAULT '';
+ALTER TABLE visits ADD COLUMN lat REAL;
+ALTER TABLE visits ADD COLUMN lon REAL;
+UPDATE plans SET limits = json_set(limits, '$.cities', json(CASE WHEN price_month > 0 OR price_year > 0 THEN 'true' ELSE 'false' END));
 `]
 
 export function openDb(dataDir: string) {
@@ -92,9 +98,9 @@ function seedPlans() {
   const add = (name: string, tagline: string, badge: string, m: number, y: number, limits: object, pos: number) =>
     run('INSERT INTO plans (name, tagline, badge, price_month, price_year, limits, position) VALUES (?,?,?,?,?,?,?)', name, tagline, badge, m, y, JSON.stringify(limits), pos)
   add('Free', 'For trying it out and small jobs', '', 0, 0,
-    { links: 10, custom_names: 3, stats_days: 30, themes: 1, domains: 0, full_colour: false, logos: false, formats: false, controls: false, monitoring: false, export: false, bulk: false, api: false }, 0)
+    { links: 10, custom_names: 3, stats_days: 30, themes: 1, domains: 0, full_colour: false, logos: false, formats: false, controls: false, monitoring: false, cities: false, export: false, bulk: false, api: false }, 0)
   add('Pro', 'For a business with things to print', 'Most popular', 900, 9000,
-    { links: 200, custom_names: null, stats_days: 730, themes: 10, domains: 1, full_colour: true, logos: true, formats: true, controls: true, monitoring: true, export: true, bulk: false, api: false }, 1)
+    { links: 200, custom_names: null, stats_days: 730, themes: 10, domains: 1, full_colour: true, logos: true, formats: true, controls: true, monitoring: true, cities: true, export: true, bulk: false, api: false }, 1)
   add('Business', 'For packaging, products and agencies', '', 2900, 29000,
-    { links: null, custom_names: null, stats_days: 730, themes: null, domains: 10, full_colour: true, logos: true, formats: true, controls: true, monitoring: true, export: true, bulk: true, api: true }, 2)
+    { links: null, custom_names: null, stats_days: 730, themes: null, domains: 10, full_colour: true, logos: true, formats: true, controls: true, monitoring: true, cities: true, export: true, bulk: true, api: true }, 2)
 }

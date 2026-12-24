@@ -7,7 +7,8 @@ import { checkPassword, cleanEmail, endAllSessions, endSession, hashPassword, is
 import { cancelNow } from '../lib/billing.ts'
 import { InputError } from '../lib/links.ts'
 import { mailReady, sendMail } from '../lib/mail.ts'
-import { freePlan, requireFlag } from '../lib/plans.ts'
+import { CREDIT_TEXT } from '../lib/geo.ts'
+import { freePlan, limitsFor, requireFlag } from '../lib/plans.ts'
 import { internal, saveInternal, saveSetting, setting } from '../lib/settings.ts'
 import { accountPage } from '../views/app.ts'
 import { field, page, type Ctx, type Env } from '../views/layout.ts'
@@ -208,8 +209,9 @@ r.get('/account/export.json', (c) => {
   const u = c.get('user')!
   c.header('Content-Disposition', 'attachment; filename="my-qricklinks-data.json"')
   return c.json({
+    ...(limitsFor(u).cities ? { cities_credit: CREDIT_TEXT } : {}),
     account: { email: u.email, name: u.name, created_at: u.created_at },
-    links: all('SELECT id, slug, code, url, title, tags, expires_at, utm, gtin, design, scans, clicks, created_at FROM links WHERE user_id = ?', u.id).map((l) => ({ ...l, utm: JSON.parse(l.utm), design: JSON.parse(l.design), visits: all('SELECT at, kind, country, device, os, browser, referrer FROM visits WHERE link_id = ?', l.id) })),
+    links: all('SELECT id, slug, code, url, title, tags, expires_at, utm, gtin, design, scans, clicks, created_at FROM links WHERE user_id = ?', u.id).map((l) => ({ ...l, utm: JSON.parse(l.utm), design: JSON.parse(l.design), visits: all(`SELECT at, kind, country, ${limitsFor(u).cities ? 'region, city, ' : ''}device, os, browser, referrer FROM visits WHERE link_id = ?`, l.id) })),
     payments: all('SELECT at, amount, currency FROM payments WHERE user_id = ?', u.id),
   })
 })
