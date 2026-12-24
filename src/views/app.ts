@@ -8,7 +8,8 @@ import { allowance, COUNT_LABELS, limitsFor, planById, used } from '../lib/plans
 import { mailReady } from '../lib/mail.ts'
 import { money, setting } from '../lib/settings.ts'
 import type { Stats } from '../lib/visits.ts'
-import { barChart, hourChart, ranking, worldMap } from './charts.ts'
+import { citiesReady } from '../lib/geo.ts'
+import { barChart, cityRanking, closeUp, credit, hourChart, ranking, worldMap } from './charts.ts'
 import { bareUrl, checkbox, date, field, num, page, plural, select, type Ctx } from './layout.ts'
 
 const STATES: Record<string, [string, string]> = { ok: ['ok', 'Destination works'], warn: ['warn', 'Could not check'], down: ['down', 'Destination broken'], unknown: ['', 'Not checked yet'] }
@@ -65,6 +66,12 @@ function linkHead(c: Ctx, l: Link, tab: string, extra: unknown = '') {
     <nav class="tabs" aria-label="This link">${t('', 'Results')}${t('style', 'Style and download')}${t('settings', 'Settings')}</nav>`
 }
 
+/** What to say when there are no towns to show: an upgrade, a setup step for the owner, or that they are on their way. */
+function cityHint(user: User) {
+  if (!citiesReady()) return user.is_admin ? html`<p class="hint">Want towns and cities here too? <a href="/admin/map">Set up the visitor map</a>. It is free and takes about ten minutes.</p>` : ''
+  return limitsFor(user).cities ? html`<p class="hint">Towns and cities will appear here as new visits come in.</p>` : html`<p>See which towns and cities people scan from. <a class="lock" href="/pricing">Upgrade</a></p>`
+}
+
 export function resultsPage(c: Ctx, l: Link, s: Stats, days: number) {
   const user = c.get('user')!, max = limitsFor(user).stats_days
   const ranges: [number, string][] = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year'], [730, '2 years']]
@@ -73,7 +80,7 @@ export function resultsPage(c: Ctx, l: Link, s: Stats, days: number) {
     <p class="subnav"><span>Show the last</span>${ranges.map(([d, t]) => d <= max ? html`<a href="?days=${d}" ${d === days ? raw('aria-current="true"') : ''}>${t}</a>` : html`<a href="/pricing" class="quiet">${t} <span class="lock">Upgrade</span></a>`)}${limitsFor(user).export ? html`<a href="/links/${l.id}/visits.csv">Download as spreadsheet</a>` : ''}</p>
     <dl class="figures"><div><dt>Visits</dt><dd>${num(s.total)}</dd></div><div><dt>Scans</dt><dd>${num(s.scans)}</dd></div><div><dt>Clicks</dt><dd>${num(s.clicks)}</dd></div><div><dt>Different people each day</dt><dd>${num(s.unique)}</dd></div></dl>
     ${s.total ? html`${barChart(s.series, 'Visits')}<div class="breakdown">
-      <section style="grid-column:1/-1">${worldMap(s.countries)}</section>${ranking('Countries', s.countries, s.total)}${ranking('Devices', s.devices, s.total)}${hourChart(s.hours)}
+      <section style="grid-column:1/-1">${worldMap(s.countries, s.cities)}${s.cities.length ? html`${closeUp(s.cities)}${credit}` : cityHint(user)}</section>${ranking('Countries', s.countries, s.total)}${s.cities.length ? cityRanking(s.cities, s.total) : ''}${ranking('Devices', s.devices, s.total)}${hourChart(s.hours)}
       ${ranking('Came from', s.referrers, s.total)}${ranking('Browsers', s.browsers, s.total)}${ranking('Systems', s.systems, s.total)}</div>`
       : html`<div class="empty"><h2>No visits in this period</h2><p>Scan the code with your phone and refresh this page. You should see one scan.</p><a class="button line" href="/links/${l.id}/style">Get the code</a></div>`}
     <section class="section" style="margin-top:2.5rem"><div><h2>Destination</h2><p>${l.checked_at ? `Checked ${date(l.checked_at)}` : 'Not checked yet'}</p></div><div>

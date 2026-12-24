@@ -1,16 +1,9 @@
 import crypto from 'node:crypto'
-import fs from 'node:fs'
-import { createRequire } from 'node:module'
-import { Reader } from 'mmdb-lib'
 import { all, get, now, run, tx } from '../db.ts'
+import { locate } from './geo.ts'
 import { internal, saveInternal } from './settings.ts'
 import type { Link } from './links.ts'
 
-let geo: Reader<any> | undefined
-export function countryOf(ip: string): string {
-  geo ??= new Reader(fs.readFileSync(createRequire(import.meta.url).resolve('@ip-location-db/geo-whois-asn-country-mmdb/geo-whois-asn-country.mmdb')))
-  try { return geo.get(ip.replace(/^::ffff:/i, ''))?.country_code ?? '' } catch { return '' }
-}
 const names = new Intl.DisplayNames(['en-GB'], { type: 'region' })
 export const countryName = (code: string) => { if (!code) return 'Unknown'; try { return names.of(code) ?? code } catch { return code } }
 
@@ -32,24 +25,25 @@ function visitorId(ip: string, ua: string, linkId: number) {
   return crypto.createHmac('sha256', key).update(`${linkId}|${ip}|${ua}`).digest('base64url').slice(0, 16)
 }
 
-export function recordVisit(link: Link, kind: 'scan' | 'click', v: { ip: string; ua: string; referrer: string; country?: string }) {
+export function recordVisit(link: Link, kind: 'scan' | 'click', v: { ip: string; ua: string; referrer: string }) {
   let ref = ''
   try { ref = v.referrer ? new URL(v.referrer).hostname.replace(/^www\./, '').slice(0, 100) : '' } catch { /* not an address */ }
-  const a = readAgent(v.ua)
+  const a = readAgent(v.ua), p = locate(v.ip)
   tx(() => {
-    run('INSERT INTO visits (link_id, at, kind, visitor, country, device, os, browser, referrer) VALUES (?,?,?,?,?,?,?,?,?)', link.id, now(), kind, visitorId(v.ip, v.ua, link.id), v.country || countryOf(v.ip), a.device, a.os, a.browser, ref)
+    run('INSERT INTO visits (link_id, at, kind, visitor, country, region, city, lat, lon, device, os, browser, referrer) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', link.id, now(), kind, visitorId(v.ip, v.ua, link.id), p.country, p.region, p.city, p.lat, p.lon, a.device, a.os, a.browser, ref)
     run(kind === 'scan' ? 'UPDATE links SET scans = scans + 1 WHERE id = ?' : 'UPDATE links SET clicks = clicks + 1 WHERE id = ?', link.id)
   })
 }
 
 export interface Stats {
   days: number; total: number; scans: number; clicks: number; unique: number; series: { day: string; scans: number; clicks: number }[]; hours: number[]
-  countries: Row[]; devices: Row[]; systems: Row[]; browsers: Row[]; referrers: Row[]
+  countries: Row[]; cities: CityRow[]; devices: Row[]; systems: Row[]; browsers: Row[]; referrers: Row[]
 }
 interface Row { name: string; code?: string; n: number }
+export interface CityRow { name: string; region: string; country: string; lat: number; lon: number; n: number }
 
-/** Figures for one link, or for everything a user owns. */
-export function stats(scope: { linkId: number } | { userId: number }, days: number): Stats {
+/** Figures for one link, or for everything a user owns. Cities are only filled in when asked for, because they depend on the plan. */
+export function stats(scope: { linkId: number } | { userId: number }, days: number, withCities = false): Stats {
   const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - days + 1)
   const where = 'linkId' in scope ? 'link_id = ?' : 'link_id IN (SELECT id FROM links WHERE user_id = ?)'
   const args = ['linkId' in scope ? scope.linkId : scope.userId, start.toISOString()]
@@ -69,6 +63,7 @@ export function stats(scope: { linkId: number } | { userId: number }, days: numb
   return {
     days, total: t.total, scans: t.scans, clicks: t.total - t.scans, unique: t.uniq, series, hours,
     countries: group('country').map((r) => ({ code: r.name, name: countryName(r.name), n: r.n })),
+    cities: withCities ? all<CityRow>(`SELECT city AS name, region, country, avg(lat) AS lat, avg(lon) AS lon, count(*) AS n ${W} AND city != '' GROUP BY country, region, city ORDER BY n DESC, name`, ...args).map((r) => ({ ...r })) : [],
     devices: group('device'), systems: group('os'), browsers: group('browser'),
     referrers: group('referrer').map((r) => ({ name: r.name || 'Direct or scanned', n: r.n })),
   }

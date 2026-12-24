@@ -46,7 +46,7 @@ r.post('/api/v1/links', async (c) => { const l = await createLink(c.get('user')!
 r.get('/api/v1/links/:id{[0-9]+}', (c) => { const l = mine(c); return l ? c.json(show(c, l)) : missing(c) })
 r.patch('/api/v1/links/:id{[0-9]+}', async (c) => { const l = mine(c); if (!l) return missing(c); const s = await updateLink(c.get('user')!, l, await input(c), ourHosts(c)); if (s.url !== l.url) checkSoon(s); return c.json(show(c, s)) })
 r.delete('/api/v1/links/:id{[0-9]+}', (c) => { const l = mine(c); if (!l) return missing(c); deleteLink(l); return c.body(null, 204) })
-r.get('/api/v1/links/:id{[0-9]+}/stats', (c) => { const l = mine(c); return l ? c.json(stats({ linkId: l.id }, Math.min(limitsFor(c.get('user')!).stats_days, Math.max(1, Math.trunc(Number(c.req.query('days'))) || 30)))) : missing(c) })
+r.get('/api/v1/links/:id{[0-9]+}/stats', (c) => { const l = mine(c); if (!l) return missing(c); const L = limitsFor(c.get('user')!); return c.json(stats({ linkId: l.id }, Math.min(L.stats_days, Math.max(1, Math.trunc(Number(c.req.query('days'))) || 30)), L.cities)) })
 r.get('/api/v1/links/:id{[0-9]+}/code.svg', (c) => { const l = mine(c); return l ? sendCode(c, l, 'svg') : missing(c) })
 r.get('/api/v1/links/:id{[0-9]+}/code.png', (c) => { const l = mine(c); return l ? sendCode(c, l, 'png') : missing(c) })
 r.all('/api/*', (c) => c.json({ error: 'There is nothing at that address.' }, 404))

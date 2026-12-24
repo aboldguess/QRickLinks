@@ -10,7 +10,7 @@ import { loadEnvFile } from '../src/config.ts'
 import { get, now, openDb, run, tx } from '../src/db.ts'
 import { checkPassword, cleanEmail, userByEmail, type User } from '../src/lib/auth.ts'
 import { freePlan } from '../src/lib/plans.ts'
-import { countryOf } from '../src/lib/visits.ts'
+import { countryOf } from '../src/lib/geo.ts'
 
 export async function importLegacy(file: string, staticDir?: string) {
   if (!fs.existsSync(file)) throw new Error(`There is no file at ${file}.`)

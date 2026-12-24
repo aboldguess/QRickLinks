@@ -3,7 +3,7 @@ import type { User } from './auth.ts'
 
 export interface Limits {
   links: number | null; custom_names: number | null; stats_days: number; themes: number | null; domains: number | null
-  full_colour: boolean; logos: boolean; formats: boolean; controls: boolean; monitoring: boolean; export: boolean; bulk: boolean; api: boolean
+  full_colour: boolean; logos: boolean; formats: boolean; controls: boolean; monitoring: boolean; cities: boolean; export: boolean; bulk: boolean; api: boolean
 }
 export interface Plan {
   id: number; name: string; tagline: string; badge: string; price_month: number; price_year: number
@@ -18,7 +18,7 @@ export const COUNT_LABELS: Record<'links' | 'custom_names' | 'stats_days' | 'the
 }
 export const FLAG_LABELS: Record<Flag, string> = {
   full_colour: 'Any colour', logos: 'Your logo in the code', formats: 'Product and industrial barcodes', controls: 'Expiry dates and passwords', monitoring: 'Email when a destination breaks',
-  export: 'Download results as a spreadsheet', bulk: 'Create links from a spreadsheet', api: 'API access',
+  cities: 'Towns and cities on the map', export: 'Download results as a spreadsheet', bulk: 'Create links from a spreadsheet', api: 'API access',
 }
 
 const hydrate = (p: any): Plan => ({ ...p, limits: JSON.parse(p.limits) })

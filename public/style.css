@@ -161,6 +161,13 @@ summary{font-weight:650;cursor:pointer}details[open] summary{margin-bottom:.6rem
 .rank{list-style:none;margin:0;padding:0}.rank li{display:grid;grid-template-columns:1fr auto;gap:0 1rem;padding:.3rem 0}
 .rank b{grid-column:1/-1;height:.5rem;background:var(--blue);border-radius:0 4px 4px 0;min-width:3px}
 .map path{fill:#e6e4f0;stroke:#fff;stroke-width:.6}.map .s1{fill:#c3bff0}.map .s2{fill:#938be3}.map .s3{fill:#6a61d6}.map .s4{fill:#4338ca}
+.mapbox{position:relative}.map{display:block;width:100%;height:auto}.closeup{margin:2rem 0 1rem}.closeup .mapbox{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}.closeup path{vector-effect:non-scaling-stroke;stroke-width:1}
+.dots i{--d:calc(var(--r)*2);position:absolute;width:var(--d);height:var(--d);margin:calc(var(--d)/-2) 0 0 calc(var(--d)/-2);border-radius:50%;background:var(--amber);border:1.5px solid #fff;opacity:.92;font-style:normal}
+.mapbox:not(.closeup *) .dots i{--d:var(--r);border-width:1px}
+.dots span{position:absolute;left:100%;top:50%;transform:translateY(-50%);margin-left:.3rem;white-space:nowrap;font-size:.88rem;font-weight:600;color:#1e1a4d;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff}.dots .flip span{left:auto;right:100%;margin:0 .3rem 0 0}
+.dots i:hover{z-index:2;opacity:1}.dots i:hover::after{content:attr(data-tip);position:absolute;top:100%;left:0;margin-top:.2rem;background:var(--ink);color:var(--on-ink);font-size:.88rem;padding:.35rem .6rem;border-radius:6px;white-space:nowrap}.dots .flip:hover::after{left:auto;right:0}
+@media (max-width:820px){.dots .big{display:none}.closeup .dots i{--d:calc(var(--r)*1.2)}.mapbox:not(.closeup *) .dots i{--d:calc(var(--r)*.7)}}
+.steps{padding-left:0;list-style:none;counter-reset:s;max-width:44rem}.steps>li{counter-increment:s;position:relative;padding:0 0 1.4rem 3.2rem}.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:2.1rem;height:2.1rem;border-radius:50%;background:var(--brand);color:var(--on-brand);font:700 1.15rem/2.1rem var(--display);text-align:center}.steps h2{font-size:1.2rem;margin-bottom:.3rem}
 table{border-collapse:collapse;width:100%;font-size:.98rem}th,td{text-align:left;padding:.55rem .8rem .55rem 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:650}
 .scroll{overflow-x:auto}.r{text-align:right}
 

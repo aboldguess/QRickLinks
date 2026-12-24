@@ -38,6 +38,8 @@ The Admin page lists what is still missing. The order that matters:
 
 Log in with Google is optional: add a client ID and secret in Settings.
 
+6. **Visitor map (optional).** Countries work from the start. For towns and cities, follow the steps under "Towns and cities on the map".
+
 ### HTTPS with Docker
 
 Point your domain at the server, open ports 80 and 443, then:
@@ -80,6 +82,30 @@ Then `sudo systemctl enable --now qricklinks`. Read the setup link with `journal
 
 If a proxy or router points at a fixed port, make sure nothing else uses it: the app moves to the next port rather than failing.
 
+## Towns and cities on the map
+
+Results always show countries. With a free MaxMind account, plans that include it (Pro and Business to begin with) also get a list of towns and cities, dots on the world map and a close-up of the busiest country. Visitors are not asked for anything.
+
+The same steps, with buttons and a test, are in **Admin, Visitor map**. It takes about ten minutes, once.
+
+1. **Make a free account** on the [MaxMind GeoLite sign-up page](https://www.maxmind.com/en/geolite2/signup). No payment card is needed.
+2. **Copy your account ID.** Log in and open [Account Information](https://www.maxmind.com/en/accounts/current/edit). It is the number near the top, not your email address.
+3. **Make a license key.** Open [Manage License Keys](https://www.maxmind.com/en/accounts/current/license-key), press "Generate new license key", type any name and press "Confirm". Copy the key before you leave that page, because it is only shown once.
+4. **Paste both** into Admin, Visitor map, and press "Save and test". You are told straight away if something is wrong.
+5. **Wait for "It is working".** The database downloads by itself. Towns appear for new visits from then on. Older visits keep only their country.
+
+To set it up without the admin panel, put `MAXMIND_ACCOUNT_ID` and `MAXMIND_LICENSE_KEY` in `.env` and restart.
+
+Good to know:
+
+- **Upkeep:** the app looks for a new version twice a day and deletes the old one. If updates fail for so long that the copy is over 30 days old, it is deleted, as MaxMind's licence requires, and results go back to countries until an update works. Admin shows a warning well before that.
+- **Privacy:** the lookup happens on your server. The visitor's IP address is not saved or sent to anyone. What is saved is the town's name and a point rounded to about 10 km. The privacy page and the questions on the pricing page change to say so when this is on.
+- **Accuracy:** it is a good guess, not a fact. Phones on mobile data often appear in a big city some way off, and some visits cannot be placed at all.
+- **Space:** allow about 100 MB of disk and 100 MB of extra memory. A Raspberry Pi 4 or 5 is fine. The file is in the `maxmind` folder inside your data folder.
+- **Firewall:** allow HTTPS out to `download.maxmind.com` and to addresses ending in `r2.cloudflarestorage.com`.
+- **Every visitor in one town, or in none:** a proxy on another machine is hiding their addresses. Start the app with `--trust-proxy`, but only if everything reaches it through that proxy.
+- **Licence:** the database comes under [MaxMind's licence](https://www.maxmind.com/en/geolite/eula). It must not be used to find a particular person or home, and MaxMind has to be credited where the data is shown. The app shows the credit for you, so leave it in. If you charge for plans, read MaxMind's page on [showing its data to customers](https://support.maxmind.com/hc/en-us/articles/4408936690075).
+
 ## Move from the old version
 
 Codes made with the old app keep working if the new site answers on the **same public address**.
@@ -99,6 +125,7 @@ Set the new site up first, then run this. It copies accounts, links, looks and v
 | Scan history | 30 days | 2 years | 2 years |
 | Own web addresses | 0 | 1 | 10 |
 | Logo, any colour, expiry, passwords, alerts | | Yes | Yes |
+| Towns and cities, once [set up](#towns-and-cities-on-the-map) | | Yes | Yes |
 | Bulk create and API | | | Yes |
 
 Prices, limits and special offers are all editable in Admin, Plans and offers. Printed codes keep working when someone stops paying.
@@ -119,7 +146,7 @@ curl https://example.com/api/v1/links -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" -d '{"url":"https://example.com/menu","title":"Menu"}'
 ```
 
-`GET`, `PATCH` and `DELETE` work on `/api/v1/links/:id`. Add `/stats?days=30`, `/code.svg` or `/code.png` for results and codes.
+`GET`, `PATCH` and `DELETE` work on `/api/v1/links/:id`. Add `/stats?days=30`, `/code.svg` or `/code.png` for results and codes. Results include `cities` on plans that have them.
 
 ## Work on it
 
@@ -132,4 +159,6 @@ npm run typecheck
 
 TypeScript on Node with [Hono](https://hono.dev), Node's built-in SQLite, and plain HTML, CSS and browser modules. `src/lib` holds the rules, `src/routes` the addresses, `src/views` the pages, and `public` what the browser loads. `public/qr-render.js` draws every QR code, in both the browser and the server, so the preview is what you download.
 
-Country lookups use the [geo-whois-asn-country](https://github.com/sapics/ip-location-db) database, offline. Fonts are Gabarito and Hanken Grotesk, under the Open Font License.
+This product includes GeoLite Data created by MaxMind, available from <https://www.maxmind.com>. It is not part of this repository: each server downloads its own copy. `test/fixtures/GeoLite2-City-Test.mmdb` is MaxMind's small sample file for tests.
+
+The maps are drawn from [Natural Earth](https://www.naturalearthdata.com), which is in the public domain. Without the MaxMind database, country lookups use the [geo-whois-asn-country](https://github.com/sapics/ip-location-db) database, offline. Fonts are Gabarito and Hanken Grotesk, under the Open Font License.

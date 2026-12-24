@@ -53,14 +53,14 @@ const sendCsv = (c: Ctx, name: string, rows: (string | number)[][]) => c.body(cs
 
 r.get('/links/:id{[0-9]+}', (c) => {
   const l = mine(c); if (!l) return c.notFound()
-  const max = limitsFor(c.get('user')!).stats_days, days = Math.min(max, Math.max(1, Math.trunc(Number(c.req.query('days'))) || 30))
-  return resultsPage(c, l, stats({ linkId: l.id }, days), days)
+  const L = limitsFor(c.get('user')!), max = L.stats_days, days = Math.min(max, Math.max(1, Math.trunc(Number(c.req.query('days'))) || 30))
+  return resultsPage(c, l, stats({ linkId: l.id }, days, L.cities), days)
 })
 r.get('/links/:id{[0-9]+}/visits.csv', (c) => {
   const l = mine(c); if (!l) return c.notFound()
   requireFlag(c.get('user')!, 'export')
-  const since = new Date(Date.now() - limitsFor(c.get('user')!).stats_days * 864e5).toISOString()
-  return sendCsv(c, `${l.slug}-visits.csv`, [['time (UTC)', 'type', 'country', 'device', 'system', 'browser', 'came from'], ...all('SELECT * FROM visits WHERE link_id = ? AND at > ? ORDER BY id', l.id, since).map((v) => [v.at, v.kind, v.country, v.device, v.os, v.browser, v.referrer])])
+  const L = limitsFor(c.get('user')!), since = new Date(Date.now() - L.stats_days * 864e5).toISOString()
+  return sendCsv(c, `${l.slug}-visits.csv`, [['time (UTC)', 'type', 'country', ...(L.cities ? ['region', 'city'] : []), 'device', 'system', 'browser', 'came from'], ...all('SELECT * FROM visits WHERE link_id = ? AND at > ? ORDER BY id', l.id, since).map((v) => [v.at, v.kind, v.country, ...(L.cities ? [v.region, v.city] : []), v.device, v.os, v.browser, v.referrer])])
 })
 r.post('/links/:id{[0-9]+}/check', async (c) => {
   const l = mine(c); if (!l) return c.notFound()
