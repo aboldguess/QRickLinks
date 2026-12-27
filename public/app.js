@@ -13,10 +13,34 @@ async function copy(text) {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-copy]')
   if (!b) return
+  const said = (await copy(b.dataset.copy)) ? 'Copied' : 'Could not copy'
+  if (b.matches('.tool')) { b.dataset.said = said; tell(said); setTimeout(() => { delete b.dataset.said }, 1500); return }
   const label = b.textContent
-  b.textContent = (await copy(b.dataset.copy)) ? 'Copied' : 'Press Ctrl+C'
+  b.textContent = said
   setTimeout(() => { b.textContent = label }, 1500)
 })
+/** Says something to people using a screen reader. */
+const live = Object.assign(document.createElement('p'), { className: 'sr', role: 'status' })
+document.body.append(live)
+function tell(text) { live.textContent = ''; setTimeout(() => { live.textContent = text }, 50) }
+
+// Menus behind the three dots close when you click elsewhere or press Escape.
+const closeMenus = (except) => { for (const m of document.querySelectorAll('details.menu[open]')) if (m !== except) m.open = false }
+document.addEventListener('click', (e) => closeMenus(e.target.closest('details.menu')))
+document.addEventListener('keydown', (e) => {
+  const m = e.key === 'Escape' && document.querySelector('details.menu[open]')
+  if (m) { m.open = false; m.querySelector('summary').focus() }
+})
+// Pictures of destinations are fetched in the background, so look again a few times for ones that are not ready.
+for (const a of document.querySelectorAll('[data-later]')) {
+  const look = (waits) => setTimeout(() => {
+    const img = new Image()
+    img.onload = () => { a.classList.toggle('small', img.naturalWidth <= img.naturalHeight * 1.1); a.replaceChildren(img) }
+    img.onerror = () => { if (waits.length > 1) look(waits.slice(1)) }
+    img.alt = ''; img.src = `${a.dataset.later}&t=${Date.now()}`
+  }, waits[0])
+  look([3000, 9000, 30000])
+}
 document.addEventListener('submit', (e) => {
   const f = e.target
   if (f.dataset.sure && !f.dataset.asked) {

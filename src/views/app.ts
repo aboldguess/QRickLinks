@@ -3,18 +3,19 @@ import type { User } from '../lib/auth.ts'
 import { billingReady, hasLivePlan } from '../lib/billing.ts'
 import { payload } from '../lib/codes.ts'
 import { all } from '../db.ts'
-import { destination, FORMATS, PALETTE, tagsOf, UTM_FIELDS, type Design, type Link } from '../lib/links.ts'
+import { destination, FORMATS, PALETTE, SORTS, tagsOf, UTM_FIELDS, type Design, type Link } from '../lib/links.ts'
 import { allowance, COUNT_LABELS, isExtra, limitsFor, planById, totalAllowance, used } from '../lib/plans.ts'
 import { invitesOf, membersOf, ROLES, teamsOf } from '../lib/team.ts'
 import { mailReady } from '../lib/mail.ts'
 import { COUNTRIES } from '../lib/countries.ts'
-import { DEVICES, goesTo, MAX_ITEMS, MAX_RULES, type Rule } from '../lib/pages.ts'
+import { DEVICES, goesTo, kindOf, MAX_ITEMS, MAX_RULES, type Rule } from '../lib/pages.ts'
 import { money, setting } from '../lib/settings.ts'
-import type { Stats } from '../lib/visits.ts'
+import type { Brief, Stats } from '../lib/visits.ts'
 import { citiesReady } from '../lib/geo.ts'
 import { barChart, cityRanking, closeUp, credit, hourChart, ranking, worldMap } from './charts.ts'
 import { linkPageBody } from './public.ts'
-import { bareUrl, checkbox, date, field, num, page, plural, select, type Ctx } from './layout.ts'
+import { icon } from './icons.ts'
+import { ago, bareUrl, checkbox, date, field, num, page, plural, select, type Ctx } from './layout.ts'
 
 const STATES: Record<string, [string, string]> = { ok: ['ok', 'Destination works'], warn: ['warn', 'Could not check'], down: ['down', 'Destination broken'], unknown: ['', 'Not checked yet'] }
 function linkState(l: Link) {
@@ -33,11 +34,17 @@ function localWarning(c: Ctx) {
   return html`<div class="note warn"><p><strong>Do not print codes yet.</strong> This site's public address is set to ${bareUrl(c.get('base'))}, which only works ${host === 'localhost' || host.startsWith('127.') ? 'on this computer' : 'on your own network'}. ${c.get('user')!.is_admin ? html`<a href="/admin/settings">Set the public address</a> first.` : 'Ask the site owner to set the public address first.'}</p></div>`
 }
 
-export function linksPage(c: Ctx, o: { links: Link[]; total: number; q: string; tag: string; pageNo: number; draft?: { url?: string; slug?: string } }) {
+export function linksPage(c: Ctx, o: { links: Link[]; total: number; q: string; tag: string; sort: string; days: number; briefs: Map<number, Brief>; pageNo: number; draft?: { url?: string; slug?: string } }) {
   const user = c.get('user')!, a = allowance(user, 'links'), t = totalAllowance(user), n = allowance(user, 'custom_names'), base = c.get('base'), tags = tagsOf(user)
   const viewer = c.get('team')?.role === 'viewer'
-  const pages = Math.ceil(o.total / 50), qs = (p: number) => `/links?${new URLSearchParams({ q: o.q, tag: o.tag, page: String(p) })}`
+  const pages = Math.ceil(o.total / 50), qs = (p: number, sort = o.sort) => `/links?${new URLSearchParams(Object.entries({ q: o.q, tag: o.tag, sort: sort === 'made' ? '' : sort, page: p > 1 ? String(p) : '' }).filter(([, v]) => v))}`
   const doms = all('SELECT id, host FROM domains WHERE user_id = ? AND verified_at IS NOT NULL', user.id)
+  const key = o.sort.replace(/^-/, ''), names = (s: string) => SORTS[s.replace(/^-/, '')].names[s.startsWith('-') ? 1 : 0]
+  const choices = ['made', '-made', 'visits', '-visits', 'recent', 'last', 'scans', 'clicks', 'name', 'url']; if (!choices.includes(o.sort)) choices.push(o.sort)
+  const head = (s: string, label: string, cls = '') => {
+    const rising = Boolean(SORTS[s].down) === o.sort.startsWith('-'), next = o.sort === s ? '-' + s : s
+    return html`<th scope="col" role="columnheader" class="${cls}" ${key === s ? raw(`aria-sort="${rising ? 'ascending' : 'descending'}"`) : ''}><a href="${qs(1, next)}" title="${names(next)}">${label}</a></th>`
+  }
   return page(c, {
     title: 'Links', nav: 'links', body: html`${localWarning(c)}
     ${mailReady() && !user.verified_at ? html`<div class="note warn"><p>Confirm your email address to start making links. We sent a message to ${user.email}.</p><form method="post" action="/account/verify"><button class="button small">Send it again</button></form></div>` : ''}
@@ -50,23 +57,51 @@ export function linksPage(c: Ctx, o: { links: Link[]; total: number; q: string; 
       <p class="meter">${t.limit != null && t.left <= a.left ? `You have ${num(t.used)} of the ${plural(t.limit, 'link')} your plan includes.` : a.limit == null ? 'No limit on new links with your plan.' : `${num(a.left)} of ${num(a.limit)} new links left this month.`} ${Math.min(a.left, t.left) <= 3 ? html`<a href="/pricing" style="color:inherit">Get more</a>` : ''} Several places to send people? <a href="/links/page" style="color:inherit">Make a page of links</a></p></form>`}
     <div class="page-head"><h1>Links</h1>${!viewer && (user.is_admin || limitsFor(user).monitoring) ? html`<form method="post" action="/links/check"><button class="button line small">Check all destinations</button></form>` : ''}</div>
     ${o.total || o.q || o.tag ? html`<form class="toolbar" method="get"><div><label class="sr" for="q">Search links</label><input id="q" type="search" name="q" value="${o.q}" placeholder="Search links"></div>
-      ${tags.length ? html`<div><label class="sr" for="tag">Show tag</label><select id="tag" name="tag" data-go><option value="">All tags</option>${tags.map((t) => html`<option ${t === o.tag ? 'selected' : ''}>${t}</option>`)}</select></div>` : ''}<button class="button line small">Search</button>${limitsFor(user).export ? html`<a href="/links/export.csv">Download as spreadsheet</a>` : ''}</form>` : ''}
-    ${o.links.length ? html`<ul class="links">${o.links.map((l) => { const [cls, label] = linkState(l), b = linkBase(l, base); return html`<li class="link">
-      <a href="/links/${l.id}/style" aria-label="Style the code for ${name(l)}"><img src="/links/${l.id}/code.svg?v=${encodeURIComponent(l.design.fg + l.design.bg + l.design.pattern + l.design.format + l.design.caption + l.design.logoId + l.design.eyes + l.design.margin + l.gtin + b)}" alt="" loading="lazy" width="80" height="80"></a>
-      <div><h2><a href="/links/${l.id}">${name(l)}</a></h2><p><span class="break">${bareUrl(b)}/${l.slug}</span> <button type="button" class="copy" data-copy="${b}/${l.slug}">Copy</button></p><p class="to">${l.page ? 'Opens' : 'Goes to'} ${goesTo(l)}${l.rules.length ? ', with exceptions' : ''}</p>
-        <p><span class="state ${cls}">${label}</span> ${l.tags ? l.tags.split(',').map((t) => html` <a class="tag" href="/links?tag=${encodeURIComponent(t)}">${t}</a>`) : ''}</p></div>
-      <p class="tally"><strong>${num(l.scans + l.clicks)}</strong><span>${l.scans + l.clicks === 1 ? 'visit' : 'visits'}</span></p>
-      <div class="actions"><a class="button line small" href="/links/${l.id}/code.png?size=1200&amp;download=1">Download</a></div></li>` })}</ul>
-      ${pages > 1 ? html`<p class="actions" style="margin-top:1.5rem">${o.pageNo > 1 ? html`<a href="${qs(o.pageNo - 1)}">Newer</a>` : ''}<span>Page ${o.pageNo} of ${pages}</span>${o.pageNo < pages ? html`<a href="${qs(o.pageNo + 1)}">Older</a>` : ''}</p>` : ''}`
+      ${tags.length ? html`<div><label class="sr" for="tag">Show tag</label><select id="tag" name="tag" data-go><option value="">All tags</option>${tags.map((t) => html`<option ${t === o.tag ? 'selected' : ''}>${t}</option>`)}</select></div>` : ''}
+      <div><label class="sr" for="sort">Sort by</label><select id="sort" name="sort" data-go>${choices.map((s) => html`<option value="${s}" ${s === o.sort ? 'selected' : ''}>${names(s)}</option>`)}</select></div>
+      <button class="button line small">Search</button>${limitsFor(user).export ? html`<a href="/links/export.csv">Download as spreadsheet</a>` : ''}</form>` : ''}
+    ${o.links.length ? html`<table class="links" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader"><span class="sr">Code</span></th>${head('name', 'Link')}${head('url', 'Goes to')}${head('visits', 'Visits', 'n')}${head('scans', 'Scans', 'n')}${head('clicks', 'Clicks', 'n')}${head('recent', o.days === 1 ? 'Today' : `Last ${o.days} days`, 'n')}${head('last', 'Last visit')}<th scope="col" role="columnheader"><span class="sr">Options</span></th></tr></thead>
+      <tbody role="rowgroup">${o.links.map((l) => row(l, o.briefs.get(l.id)!, base, viewer, o.days))}</tbody></table>
+      ${pages > 1 ? html`<p class="actions" style="margin-top:1.5rem">${o.pageNo > 1 ? html`<a href="${qs(o.pageNo - 1)}">Previous</a>` : ''}<span>Page ${o.pageNo} of ${pages}</span>${o.pageNo < pages ? html`<a href="${qs(o.pageNo + 1)}">Next</a>` : ''}</p>` : ''}`
       : o.q || o.tag ? html`<div class="empty"><p>No links match. <a href="/links">Show all links</a></p></div>` : html`<div class="empty"><h2>Your first code is one paste away</h2><p>Put any web address in the yellow box. You get a QR code to print and a short link to share, and you can change where they go at any time.</p></div>`}`,
   })
+}
+
+/** An address you can open in a new window or copy. */
+const address = (url: string) => html`<span class="address"><a href="${url}" target="_blank" rel="noopener" title="Open in a new window"><span>${bareUrl(url)}</span>${icon('open')}<span class="sr">, opens in a new window</span></a><button type="button" class="tool" data-copy="${url}" title="Copy" aria-label="Copy ${bareUrl(url)}">${icon('copy')}</button></span>`
+
+/** The destination's own picture, its site icon, or a plain tile until there is one. */
+function thumb(l: Link, base: string) {
+  const [kind] = kindOf(l), pic = `/links/${l.id}/preview?v=${encodeURIComponent(l.checked_at ?? '')}`
+  return html`<a class="thumb ${l.has_preview && l.preview_icon ? 'small' : ''}" href="${l.page ? `${linkBase(l, base)}/${l.slug}` : destination(l)}" target="_blank" rel="noopener ${l.page ? '' : 'noreferrer'}" tabindex="-1" aria-hidden="true" ${l.has_preview || l.page || l.blocked_reason ? '' : html`data-later="${pic}"`}>${l.has_preview ? html`<img src="${pic}" alt="" loading="lazy">` : icon(kind)}</a>`
+}
+
+const spark = (series: number[]) => {
+  const top = Math.max(...series), w = 100 / series.length
+  return top ? html`<svg class="spark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">${raw(series.map((n, i) => { const h = n ? Math.max(2, n / top * 20) : 0; return h ? `<rect x="${(i * w).toFixed(2)}" y="${(20 - h).toFixed(2)}" width="${(w * 0.8).toFixed(2)}" height="${h.toFixed(2)}"/>` : '' }).join(''))}</svg>` : ''
+}
+
+function row(l: Link, s: Brief, base: string, viewer: boolean, days: number) {
+  const [cls, label] = linkState(l), b = linkBase(l, base), [kind, kindName] = kindOf(l), at = `/links/${l.id}`
+  const code = `${at}/code.svg?v=${encodeURIComponent(l.design.fg + l.design.bg + l.design.pattern + l.design.format + l.design.caption + l.design.logoId + l.design.eyes + l.design.margin + l.gtin + b)}`
+  return html`<tr role="row">
+    <td role="cell" class="code"><a href="${viewer ? at : at + '/style'}" aria-label="${viewer ? 'Results for' : 'Style the code for'} ${name(l)}"><img src="${code}" alt="" loading="lazy" width="72" height="72"></a></td>
+    <td role="cell" class="who"><h2><span class="kind" title="${kindName}">${icon(kind)}<span class="sr">${kindName}: </span></span><a href="${at}">${name(l)}</a></h2>${address(`${b}/${l.slug}`)}${address(`${b}/${l.code}`)}
+      <p><span class="state ${cls}">${label}</span>${l.tags ? l.tags.split(',').map((t) => html` <a class="tag" href="/links?tag=${encodeURIComponent(t)}">${t}</a>`) : ''}</p></td>
+    <td role="cell" class="goes">${thumb(l, base)}<p class="to" title="${goesTo(l)}">${l.page ? goesTo(l) : html`<a href="${destination(l)}" target="_blank" rel="noopener noreferrer">${goesTo(l)}</a>`}</p>${l.rules.length ? html`<p class="to">with ${plural(l.rules.length, 'exception')}</p>` : ''}</td>
+    <td role="cell" class="n" data-label="Visits"><strong>${num(l.scans + l.clicks)}</strong></td><td role="cell" class="n" data-label="Scans">${num(l.scans)}</td><td role="cell" class="n" data-label="Clicks">${num(l.clicks)}</td>
+    <td role="cell" class="n" data-label="${days === 1 ? 'Today' : `Last ${days} days`}">${num(s.recent)}${spark(s.series)}</td><td role="cell" class="last" data-label="Last visit">${s.last ? html`<time datetime="${s.last}" title="${date(s.last)}">${ago(s.last)}</time>` : 'None yet'}</td>
+    <td role="cell" class="more"><details class="menu"><summary title="Options" aria-label="Options for ${name(l)}">${icon('more')}</summary><div>
+      <a href="${at}">See results</a>${viewer ? '' : html`${l.page ? html`<a href="${at}/page">Change the page</a>` : ''}<a href="${at}/settings">${l.page ? 'Settings' : 'Change destination or settings'}</a><a href="${at}/style">Style the code</a>`}<a href="${at}/code.png?size=1200&amp;download=1">Download the code</a>
+      ${viewer ? '' : html`${l.page ? '' : html`<form method="post" action="${at}/check"><button>Check destination</button></form>`}<form method="post" action="${at}/pause"><button name="paused" value="${l.paused ? '' : '1'}">${l.paused ? 'Turn back on' : 'Pause'}</button></form>
+      <form method="post" action="${at}/delete" data-sure="Delete ${name(l)}? Printed codes will stop working and its results will be erased. This cannot be undone."><button class="risky">Delete</button></form>`}</div></details></td></tr>`
 }
 
 function linkHead(c: Ctx, l: Link, tab: string, extra: unknown = '') {
   const b = linkBase(l, c.get('base')), [cls, label] = linkState(l)
   const t = (key: string, text: string) => html`<a href="/links/${l.id}${key ? '/' + key : ''}" ${tab === key ? raw('aria-current="page"') : ''}>${text}</a>`
   return html`<p class="crumb"><a href="/links">All links</a></p><div class="page-head" style="margin-bottom:.4rem"><h1 class="break">${name(l)}</h1><span class="state ${cls}">${label}</span></div>
-    <p class="addresses"><span>${bareUrl(b)}/${l.slug} <button type="button" class="copy" data-copy="${b}/${l.slug}">Copy</button></span><span>${bareUrl(b)}/${l.code} <button type="button" class="copy" data-copy="${b}/${l.code}">Copy</button></span></p>
+    <div class="addresses">${address(`${b}/${l.slug}`)}${address(`${b}/${l.code}`)}</div>
     <p class="break quiet">${l.page ? html`Opens ${goesTo(l)}` : html`Goes to <a href="${destination(l)}" rel="noopener noreferrer" target="_blank">${bareUrl(l.url)}</a>`}${l.rules.length ? html`, with <a href="/links/${l.id}/settings#rules">${plural(l.rules.length, 'exception')}</a>` : ''}</p>
     ${l.blocked_reason ? html`<div class="note bad"><p>This link was blocked by the site owner: ${l.blocked_reason}. Visitors see a warning page.</p></div>` : ''}${extra}
     <nav class="tabs" aria-label="This link">${t('', 'Results')}${c.get('team')?.role === 'viewer' ? '' : html`${l.page ? t('page', 'Page') : ''}${t('style', 'Style and download')}${t('settings', 'Settings')}`}</nav>`

@@ -67,5 +67,17 @@ export function matchRule(rules: Rule[], v: Visitor, at = new Date().toISOString
   const device = v.os === 'iOS' ? 'ios' : v.os === 'Android' ? 'android' : v.device === 'Computer' ? 'computer' : ''
   return rules.find((r) => (!r.device || r.device === device) && (!r.country || r.country === v.country) && (!r.from || at >= r.from) && (!r.to || at < r.to))
 }
+/** What kind of thing a link opens, for its icon. */
+export function kindOf(l: { url: string; page: LinkPage | null }): [icon: string, label: string] {
+  if (l.page) return ['page', 'Page of links']
+  let u: URL
+  try { u = new URL(l.url) } catch { return ['web', 'Web page'] }
+  const host = u.hostname.replace(/^(www|m)\./, '')
+  if (/^(youtube\.com|youtu\.be|vimeo\.com|tiktok\.com)$/.test(host) || /\.(mp4|mov|webm)$/i.test(u.pathname)) return ['video', 'Video']
+  if (/^(maps\.app\.goo\.gl|maps\.apple\.com|openstreetmap\.org|what3words\.com)$/.test(host) || /^maps\.google\./.test(host) || (/^google\./.test(host) && u.pathname.startsWith('/maps'))) return ['map', 'Map']
+  if (host === 'docs.google.com' || /\.(pdf|docx?|xlsx?|pptx?|csv|txt)$/i.test(u.pathname)) return ['document', 'Document']
+  if (/\.(png|jpe?g|gif|webp|svg)$/i.test(u.pathname)) return ['picture', 'Picture']
+  return ['web', 'Web page']
+}
 /** Where a link leads, in words for lists and spreadsheets. */
 export const goesTo = (l: { url: string; page: LinkPage | null }) => (l.page ? `a page with ${l.page.items.length} link${l.page.items.length === 1 ? '' : 's'}` : l.url.replace(/^https?:\/\//, ''))

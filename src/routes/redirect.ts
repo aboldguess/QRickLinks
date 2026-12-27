@@ -7,11 +7,15 @@ import { countryOf } from '../lib/geo.ts'
 import { isBot, readAgent, recordTap, recordVisit } from '../lib/visits.ts'
 import { field, page, type Ctx, type Env } from '../views/layout.ts'
 import { linkPage, message, notFound } from '../views/public.ts'
-import { form } from './helpers.ts'
+import { form, ourHosts } from './helpers.ts'
 
+/** True when someone opened a link from our own pages about links, which should not count as a visit. Other addresses of ours only pass on the site, not the page. */
+function fromList(c: Ctx) {
+  try { const r = new URL(c.req.header('referer') ?? ''); return ourHosts(c).includes(r.host) && /^\/(links(\/|$)|$)/.test(r.pathname) } catch { return false }
+}
 function send(c: Ctx, link: Link, kind: 'scan' | 'click') {
   const ua = c.req.header('user-agent') ?? '', early = /prefetch|preview/i.test(c.req.header('sec-purpose') ?? c.req.header('purpose') ?? '')
-  if (c.req.method !== 'HEAD' && !isBot(ua) && !early) {
+  if (c.req.method !== 'HEAD' && !isBot(ua) && !early && !fromList(c)) {
     // Being counted must never get in the way of being sent on.
     try { recordVisit(link, kind, { ip: c.get('ip'), ua, referrer: c.req.header('referer') ?? '' }) } catch (e) { console.error('Could not record a visit:', (e as Error).message) }
   }

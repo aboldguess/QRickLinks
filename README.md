@@ -148,6 +148,8 @@ Set the new site up first, then run this. It copies accounts, links, looks and v
 
 Prices, limits and special offers are all editable in Admin, Plans and offers. Printed codes keep working when someone stops paying. If they have more links than their plan includes in total, the oldest ones up to that number stay fully editable. The rest still work and can be paused or deleted, but where they go cannot be changed. Accounts made before these limits came in keep their old number of links and length of history for as long as they stay on the same plan. Accounts moved from the old version have no limit in total while they stay on Free.
 
+**The list of links** shows visits, scans, clicks, the last 30 days and the last visit for each link, and sorts by any of them. The small picture of the destination is the one its site offers for sharing, or its icon if it has none. The server fetches these itself, so no other service sees your customers' links. Opening a link from the list is not counted as a visit.
+
 **Link pages** open a list of links instead of sending people straight on, and can also ring a number or start an email. Each press is counted, except on pages with a password, and for phone and email buttons in Firefox. A page counts as one of the links in the plan.
 
 **Teams:** an account owner invites people by email on the Account page. Each logs in as themselves and either changes links or only looks at results. They never see payments, API keys or the owner's password, and only the owner can change web addresses. If the plan drops to fewer places, the newest people are locked out until there is room.

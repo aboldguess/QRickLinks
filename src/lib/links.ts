@@ -10,7 +10,7 @@ export interface Design { format: string; fg: string; bg: string; pattern: strin
 export interface Link {
   id: number; user_id: number; slug: string; code: string; url: string; title: string; tags: string; domain_id: number | null; paused: number; blocked_reason: string | null
   expires_at: string | null; expired_url: string; password_hash: string | null; utm: Record<string, string>; gtin: string; design: Design; scans: number; clicks: number
-  health: string; health_note: string; checked_at: string | null; page_title: string; has_preview: number; created_at: string; host: string | null; page: LinkPage | null; rules: Rule[]
+  health: string; health_note: string; checked_at: string | null; page_title: string; has_preview: number; preview_icon: number; preview_tried: number; created_at: string; host: string | null; page: LinkPage | null; rules: Rule[]
 }
 export class InputError extends Error {}
 
@@ -29,7 +29,7 @@ export const UTM_FIELDS = ['source', 'medium', 'campaign', 'term', 'content']
 const RESERVED = new Set('api assets admin app login logout signup setup forgot reset verify google account settings links pricing guides terms privacy report stripe internal healthz robots.txt sitemap.xml favicon.ico favicon.svg domains styles keys billing bulk make help about contact static public qr .well-known'.split(' '))
 
 const COLS = `l.id, l.user_id, l.slug, l.code, l.url, l.title, l.tags, l.domain_id, l.paused, l.blocked_reason, l.expires_at, l.expired_url, l.password_hash, l.utm, l.gtin, l.design,
-  l.scans, l.clicks, l.health, l.health_note, l.checked_at, l.page_title, l.preview IS NOT NULL AS has_preview, l.created_at, l.page, l.rules, d.host`
+  l.scans, l.clicks, l.health, l.health_note, l.checked_at, l.page_title, l.preview IS NOT NULL AS has_preview, l.preview_icon, l.preview_tried, l.created_at, l.page, l.rules, d.host`
 const FROM = `FROM links l LEFT JOIN domains d ON d.id = l.domain_id AND d.verified_at IS NOT NULL`
 const hydrate = (r: any): Link => ({ ...r, utm: JSON.parse(r.utm), page: r.page ? JSON.parse(r.page) : null, rules: JSON.parse(r.rules), design: { ...DEFAULT_DESIGN, ...JSON.parse(r.design) } })
 
@@ -43,12 +43,27 @@ export function findLink(key: string): { link: Link; kind: 'scan' | 'click' } | 
   return bySlug && { link: hydrate(bySlug), kind: 'click' }
 }
 
-export function listLinks(user: User, o: { q?: string; tag?: string; limit?: number; offset?: number } = {}) {
+/** Ways to sort the list: what to compare, whether the highest comes first, and names for that order and its reverse. */
+export const SORTS: Record<string, { by: string; down?: boolean; names: [string, string] }> = {
+  made: { by: 'l.id', down: true, names: ['Newest first', 'Oldest first'] },
+  name: { by: `lower(coalesce(nullif(l.title, ''), json_extract(l.page, '$.title'), nullif(l.page_title, ''), l.slug))`, names: ['Name, A to Z', 'Name, Z to A'] },
+  url: { by: `replace(replace(replace(lower(l.url), 'https://', ''), 'http://', ''), 'www.', '')`, names: ['Destination, A to Z', 'Destination, Z to A'] },
+  visits: { by: 'l.scans + l.clicks', down: true, names: ['Most visits', 'Fewest visits'] },
+  scans: { by: 'l.scans', down: true, names: ['Most scans', 'Fewest scans'] },
+  clicks: { by: 'l.clicks', down: true, names: ['Most clicks', 'Fewest clicks'] },
+  recent: { by: '(SELECT count(*) FROM visits v WHERE v.link_id = l.id AND v.at >= ?)', down: true, names: ['Busiest lately', 'Quietest lately'] },
+  last: { by: '(SELECT max(v.at) FROM visits v WHERE v.link_id = l.id)', down: true, names: ['Visited most recently', 'Visited longest ago'] },
+}
+/** A sort is one of the names above, with a dash in front for the reverse. Anything else means newest first. */
+export const cleanSort = (raw = '') => (Object.hasOwn(SORTS, raw.replace(/^-/, '')) ? raw : 'made')
+
+export function listLinks(user: User, o: { q?: string; tag?: string; limit?: number; offset?: number; sort?: string; since?: string } = {}) {
   const like = `%${(o.q ?? '').replace(/[\\%_]/g, '\\$&')}%`, tag = o.tag ? `%,${o.tag.replace(/[\\%_]/g, '\\$&')},%` : '%'
   const where = `WHERE l.user_id = ? AND (l.slug LIKE ? ESCAPE '\\' OR l.code LIKE ? ESCAPE '\\' OR l.url LIKE ? ESCAPE '\\' OR l.title LIKE ? ESCAPE '\\') AND (',' || l.tags || ',') LIKE ? ESCAPE '\\'`
   const args = [user.id, like, like, like, like, tag]
+  const sort = cleanSort(o.sort), key = sort.replace(/^-/, ''), s = SORTS[key], order = `${s.by} ${Boolean(s.down) !== sort.startsWith('-') ? 'DESC' : 'ASC'}${key === 'made' ? '' : ', l.id DESC'}`
   return {
-    links: all(`SELECT ${COLS} ${FROM} ${where} ORDER BY l.id DESC LIMIT ? OFFSET ?`, ...args, o.limit ?? 50, o.offset ?? 0).map(hydrate),
+    links: all(`SELECT ${COLS} ${FROM} ${where} ORDER BY ${order} LIMIT ? OFFSET ?`, ...args, ...(key === 'recent' ? [o.since ?? ''] : []), o.limit ?? 50, o.offset ?? 0).map(hydrate),
     total: get<{ n: number }>(`SELECT count(*) AS n ${FROM} ${where}`, ...args)!.n,
   }
 }
@@ -187,7 +202,7 @@ export async function updateLink(user: User, link: Link, input: LinkInput, hosts
   if (moved && isExtra(user, link.id)) throw new LimitError('This link is over the number your plan includes, so where it goes cannot be changed. It keeps working as it is. Upgrade to change it, or delete an older link you do not need.')
   tx(() => {
     if (input.slug !== undefined && input.slug.trim().toLowerCase() !== link.slug.toLowerCase()) { values.slug = cleanSlug(input.slug, link.id); spend(user, 'custom_names') }
-    if (values.url && values.url !== link.url) Object.assign(values, { health: 'unknown', health_note: '', checked_at: null, page_title: '', preview: null, preview_mime: null })
+    if (values.url && values.url !== link.url) Object.assign(values, { health: 'unknown', health_note: '', checked_at: null, page_title: '', preview: null, preview_mime: null, preview_icon: 0, preview_tried: 0 })
     const keys = Object.keys(values)
     if (keys.length) run(`UPDATE links SET ${keys.map((k) => k + ' = ?')} WHERE id = ?`, ...Object.values(values), link.id)
   })

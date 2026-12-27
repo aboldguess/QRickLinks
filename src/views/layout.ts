@@ -81,6 +81,13 @@ export const select = (label: string, name: string, value: string, options: [str
 <select id="f-${name}" name="${name}">${options.map(([v, l]) => html`<option value="${v}" ${v === value ? 'selected' : ''}>${l}</option>`)}</select></div>`
 
 export const date = (iso: string | null | undefined) => (iso ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso)) : '')
+/** How long ago, in the largest unit that fits. */
+export function ago(iso: string, from = Date.now()) {
+  const mins = Math.max(0, (from - Date.parse(iso)) / 6e4)
+  if (mins < 1) return 'Just now'
+  for (const [size, unit] of [[525600, 'year'], [43200, 'month'], [1440, 'day'], [60, 'hour'], [1, 'minute']] as const) if (mins >= size) return `${plural(Math.floor(mins / size), unit)} ago`
+  return ''
+}
 export const num = (n: number) => n.toLocaleString('en-GB')
 export const plural = (n: number, one: string, many = one + 's') => `${num(n)} ${n === 1 ? one : many}`
 export const bareUrl = (u: string) => u.replace(/^https?:\/\//, '')
