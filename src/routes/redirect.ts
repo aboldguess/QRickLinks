@@ -39,7 +39,7 @@ export function redirectRoutes(host?: string) {
     await next()
   })
   const find = (c: Ctx) => {
-    const hit = findLink(decodeURIComponent(c.req.param('key')!))
+    const hit = findLink(c.req.param('key')!)
     if (!hit || (c.req.param('gtin') !== undefined && hit.link.gtin !== c.req.param('gtin'))) return
     if (host && !get('SELECT 1 FROM domains WHERE host = ? AND user_id = ? AND verified_at IS NOT NULL', host, hit.link.user_id)) return
     return hit

@@ -161,7 +161,7 @@ export function stylesPage(c: Ctx, edit?: { id: number; name: string; design: De
   const full = L.themes != null && rows.length >= L.themes
   const d = edit?.design ?? { format: 'qr', fg: '#1e1a4d', bg: '#ffffff', pattern: 'rounded', eyes: 'rounded', margin: 4, ecc: 'M', caption: '', logoId: null }
   return page(c, {
-    title: 'Styles', nav: 'styles', scripts: ['studio.js'], body: html`<h1>Styles</h1><p>Save the look of your codes once and use it on every link. New links use the style you mark as your usual one.</p>
+    title: 'Styles', nav: 'styles', scripts: full && !edit ? [] : ['studio.js'], body: html`<h1>Styles</h1><p>Save the look of your codes once and use it on every link. New links use the style you mark as your usual one.</p>
     ${rows.length ? html`<table style="margin-bottom:2.5rem"><tr><th>Style</th><th>Used for new links</th><th></th></tr>${rows.map((t) => html`<tr><td><a href="/styles?edit=${t.id}">${t.name}</a></td><td>${t.is_default ? 'Yes' : 'No'}</td><td class="r"><form method="post" action="/styles/${t.id}/delete" data-sure="Delete the style ${t.name}? Codes that already use it do not change."><button class="copy">Delete</button></form></td></tr>`)}</table>` : ''}
     ${full && !edit ? html`<div class="note"><p>Your plan includes ${plural(L.themes!, 'saved style')}. <a href="/pricing">Upgrade for more</a>, or edit the one you have.</p></div>` : html`<h2>${edit ? `Edit ${edit.name}` : 'New style'}</h2>
     <div class="studio"><form method="post" data-studio data-text="${c.get('base')}/x7Kp2q"><input type="hidden" name="id" value="${edit?.id ?? ''}">${field('Style name', 'name', edit?.name, { required: true, attrs: 'maxlength="50"' })}${designFields(user, d, null)}

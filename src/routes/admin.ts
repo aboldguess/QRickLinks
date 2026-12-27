@@ -8,7 +8,7 @@ import { InputError } from '../lib/links.ts'
 import { checkKeys, geoStatus, hasKeys, locate, MaxMindError, stopGeo, updateCities } from '../lib/geo.ts'
 import { sendMail } from '../lib/mail.ts'
 import { COUNT_LABELS, FLAG_LABELS, freePlan, planById, plans } from '../lib/plans.ts'
-import { DEFAULTS, envValue, SECRET_KEYS, saveSetting, setting, type SettingKey } from '../lib/settings.ts'
+import { DEFAULTS, envValue, noteAddress, SECRET_KEYS, saveSetting, setting, type SettingKey } from '../lib/settings.ts'
 import { linksAdmin, mapAdmin, overview, plansPage, settingsAdmin, userPage, usersPage } from '../views/admin.ts'
 import { isPrivate } from '../lib/web.ts'
 import type { Ctx, Env } from '../views/layout.ts'
@@ -110,6 +110,11 @@ r.post('/admin/map/update', async (c) => {
 })
 r.post('/admin/map/off', async (c) => { saveSetting('maxmind_account_id', ''); saveSetting('maxmind_license_key', ''); await stopGeo(); flash(c, 'Towns and cities are off, and your MaxMind details are deleted.'); return c.redirect('/admin/map') })
 
+const hostList = (v: string) => [...new Set(v.split(/[\s,]+/).filter(Boolean).map((x) => {
+  const host = x.toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/\.$/, '')
+  if (!/^([a-z0-9-]+\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(host)) throw new InputError(`"${x.slice(0, 80)}" is not an address. Earlier addresses should look like links.example.com.`)
+  return host
+}))].join(', ')
 r.get('/admin/settings', (c) => settingsAdmin(c))
 r.post('/admin/settings', async (c) => {
   const f = await form(c), changes: [SettingKey, string][] = []
@@ -118,6 +123,7 @@ r.post('/admin/settings', async (c) => {
     let v = f.text(key).trim().slice(0, 2000)
     if (SECRET_KEYS.has(key) && !v) continue
     if (key === 'public_url') v = publicAddress(v)
+    if (key === 'old_addresses') v = hostList(v)
     if ((key === 'brand_color' || key === 'ink_color') && !/^#[0-9a-f]{6}$/i.test(v)) throw new InputError('Colours should look like #1e1a4d.')
     if (key === 'radius') v = String(Math.min(28, Math.max(0, Math.trunc(Number(v)) || 0)))
     if (key === 'currency' && !/^[a-z]{3}$/.test(v)) throw new InputError('Choose a currency.')
@@ -127,6 +133,7 @@ r.post('/admin/settings', async (c) => {
     if (v !== setting(key)) changes.push([key, v])
   }
   for (const [k, v] of changes) saveSetting(k, v)
+  noteAddress()
   flash(c, 'Settings saved.'); return c.redirect('/admin/settings')
 })
 r.post('/admin/test-email', async (c) => {

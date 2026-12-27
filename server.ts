@@ -18,13 +18,13 @@ try {
 const { openDb, closeDb, run, now } = await import('./src/db.ts')
 const { createApp } = await import('./src/app.ts')
 const { needsSetup, setupKey } = await import('./src/routes/account.ts')
-const { setting } = await import('./src/lib/settings.ts')
+const { noteAddress, setting } = await import('./src/lib/settings.ts')
 const { monitorLinks } = await import('./src/lib/health.ts')
 const { syncOverdue } = await import('./src/lib/billing.ts')
 const { startGeo, updateCitiesIfDue } = await import('./src/lib/geo.ts')
 const { purgeOldVisits } = await import('./src/lib/visits.ts')
 
-openDb(config.dataDir); startGeo(config.dataDir)
+openDb(config.dataDir); startGeo(config.dataDir); noteAddress()
 
 /** Something may be listening on only 127.0.0.1, which some systems let us share by accident. So knock first. */
 const busy = (port: number) => new Promise<boolean>((resolve) => {

@@ -13,7 +13,7 @@ import { get } from './db.ts'
 import { sessionUser } from './lib/auth.ts'
 import { InputError } from './lib/links.ts'
 import { LimitError } from './lib/plans.ts'
-import { setting } from './lib/settings.ts'
+import { oldHosts, setting } from './lib/settings.ts'
 import { isLan } from './lib/web.ts'
 import { back, flash } from './routes/helpers.ts'
 import { accountRoutes } from './routes/account.ts'
@@ -79,8 +79,8 @@ export function createApp(config: Pick<Config, 'access' | 'trustProxy'>) {
   app.get('/healthz', (c) => c.json({ ok: Boolean(get('SELECT 1 AS ok')) }))
   app.get('/robots.txt', (c) => c.text(`User-agent: *\nDisallow: /links\nDisallow: /admin\nDisallow: /account\nDisallow: /api\nSitemap: ${c.get('base')}/sitemap.xml\n`))
   app.get('/sitemap.xml', (c) => c.body(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['/', '/pricing', '/guides', ...GUIDES.map((g) => '/guides/' + g.slug), '/terms', '/privacy'].map((p) => `<url><loc>${c.get('base')}${p}</loc></url>`).join('')}</urlset>`, 200, { 'Content-Type': 'application/xml' }))
-  // Lets Caddy ask whether to fetch a certificate for a customer's domain.
-  app.get('/internal/tls-check', (c) => { const d = (c.req.query('domain') ?? '').toLowerCase(); return d === new URL(c.get('base')).hostname || get('SELECT 1 FROM domains WHERE host = ? AND verified_at IS NOT NULL', d) ? c.text('ok') : c.text('no', 404) })
+  // Lets Caddy ask whether to fetch a certificate: for this site, its earlier addresses and customers' domains.
+  app.get('/internal/tls-check', (c) => { const d = (c.req.query('domain') ?? '').toLowerCase(); return d === new URL(c.get('base')).hostname || oldHosts().includes(d) || get('SELECT 1 FROM domains WHERE host = ? AND verified_at IS NOT NULL', d) ? c.text('ok') : c.text('no', 404) })
 
   app.use(async (c, next) => {
     const token = getCookie(c, 'session')
@@ -118,6 +118,7 @@ export function createApp(config: Pick<Config, 'access' | 'trustProxy'>) {
     if (!known) console.error(`${c.req.method} ${c.req.path}`, e)
     if (c.req.path.startsWith('/api/')) return c.json({ error: known ? e.message : 'Something went wrong on our side.' }, e instanceof LimitError ? 402 : known ? 422 : 500)
     if (known && c.req.method !== 'GET') { flash(c, e.message, 'bad', e instanceof LimitError); return c.redirect(back(c), 303) }
+    if (e instanceof LimitError) return message(c, 'Not in your plan', e.message, 422, html`<a class="button" href="/pricing">See plans</a>`)
     return message(c, 'Something went wrong', known ? e.message : 'The problem is on our side and has been logged. Try again in a minute.', known ? 422 : 500, html`<a class="button line" href="/">Go to the home page</a>`)
   })
   return app

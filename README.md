@@ -82,6 +82,18 @@ Then `sudo systemctl enable --now qricklinks`. Read the setup link with `journal
 
 If a proxy or router points at a fixed port, make sure nothing else uses it: the app moves to the next port rather than failing.
 
+## Move to a new domain
+
+Codes hold the address they were made with, so codes already printed keep using the old domain. They work for as long as it still points at this server.
+
+1. **Point the new domain** at the server, and leave the old one pointing there too. A proxy or tunnel needs both names.
+2. **Change the public address.** With Docker, set `DOMAIN` in `.env` to the new domain and run `docker compose up -d` (`restart` does not read `.env` again). Otherwise use Admin, Settings, where it takes effect at once. If `.env` has `PUBLIC_URL`, change that instead and restart the app.
+3. **Check Admin, Settings.** The old domain should be listed under "Earlier addresses that still work". The app adds it by itself, and Caddy keeps its HTTPS certificate going. If it is missing, add it.
+4. **Test both.** Scan an old code and a new one.
+5. **Update other services** if you use them: the webhook address in Stripe, the redirect address in Google, and the CNAME record of any customer domain.
+
+People have to log in again at the new address. Keep paying for the old domain while its codes are in use.
+
 ## Towns and cities on the map
 
 Results always show countries. With a free MaxMind account, plans that include it (Pro and Business to begin with) also get a list of towns and cities, dots on the world map and a close-up of the busiest country. Visitors are not asked for anything.

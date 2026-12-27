@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { all, get, run } from '../src/db.ts'
 import { toPng } from '../src/lib/codes.ts'
-import { saveSetting } from '../src/lib/settings.ts'
+import { setting, saveSetting } from '../src/lib/settings.ts'
 import { setupKey } from '../src/routes/account.ts'
 import { Browser, fresh, HOST, member, newest, owner } from './helpers.ts'
 
@@ -166,3 +166,25 @@ test('people can take their data and leave', async () => {
   assert.equal((await b.post('/account/delete', { confirm: 'cafe@shop.test' })).status, 200); assert.equal(get('SELECT count(*) AS n FROM visits')!.n, 0); assert.equal((await b.go('/' + l.code)).status, 404)
 })
 test('without Stripe, people can ask to be told', async () => { const b = await member(), p = get("SELECT id FROM plans WHERE name = 'Pro'")!.id; await b.go(`/billing/start?plan=${p}&interval=month`); assert.match(b.flash, /on the list/); assert.equal(get('SELECT count(*) AS n FROM plan_interest')!.n, 1) })
+
+test('moving to a new domain keeps codes printed with the old one working', async () => {
+  const boss = await owner(), b = await member(), l = await make(b), v = new Browser(), tls = async (d: string) => (await v.go('/internal/tls-check?domain=' + d)).status
+  await boss.post('/admin/settings', { public_url: 'https://old.example.com' })
+  assert.equal(setting('old_addresses'), 'links.test')
+  // The form always sends both fields, so the change has to win over the list that was on the page.
+  await boss.post('/admin/settings', { public_url: 'https://new.example', old_addresses: '' })
+  assert.equal(setting('old_addresses'), 'old.example.com')
+  assert.equal(await tls('new.example'), 200); assert.equal(await tls('old.example.com'), 200); assert.equal(await tls('evil.test'), 404)
+  assert.equal(loc(await v.go('https://old.example.com/' + l.code)), l.url); assert.equal(loc(await v.go('https://new.example/' + l.code)), l.url)
+  assert.match(await b.text(`/links/${l.id}/style`), /https:\/\/new\.example\//)
+  await b.post('/links', { url: `https://old.example.com/${l.code}` }); assert.match(b.flash, /already one of our short links/)
+  await boss.post('/admin/settings', { old_addresses: 'https://Older.example.com/, old.example.com' }); assert.equal(setting('old_addresses'), 'older.example.com, old.example.com')
+  await boss.post('/admin/settings', { old_addresses: 'nonsense' }); assert.match(boss.flash, /not an address/)
+  await boss.post('/admin/settings', { public_url: 'https://old.example.com' }); assert.equal(setting('old_addresses'), 'older.example.com, new.example')
+})
+test('an address that is not proper text is a normal "not found"', async () => { for (const p of ['/%25', '/%25zz', '/%E0%A4%A']) assert.equal((await new Browser().go(p)).status, 404, p) })
+test('pages that have run out or are not in the plan say something useful', async () => {
+  const b = await member(); await make(b, { title: 'Only one' })
+  assert.match(await b.text('/links?page=99'), /Only one/); assert.match(await b.text('/bulk'), /Not in your plan.*href="\/pricing"/s)
+  assert.match(await b.text('/styles'), /studio\.js/); await b.post('/styles', { name: 'House', fg: '#000000', bg: '#ffffff' }); assert.doesNotMatch(await b.text('/styles'), /studio\.js/)
+})

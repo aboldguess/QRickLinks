@@ -9,7 +9,7 @@ import { InputError } from '../lib/links.ts'
 import { mailReady, sendMail } from '../lib/mail.ts'
 import { CREDIT_TEXT } from '../lib/geo.ts'
 import { freePlan, limitsFor, requireFlag } from '../lib/plans.ts'
-import { internal, saveInternal, saveSetting, setting } from '../lib/settings.ts'
+import { internal, noteAddress, saveInternal, saveSetting, setting } from '../lib/settings.ts'
 import { accountPage } from '../views/app.ts'
 import { field, page, type Ctx, type Env } from '../views/layout.ts'
 import { message } from '../views/public.ts'
@@ -46,7 +46,7 @@ r.post('/setup', async (c) => {
     const best = get('SELECT id FROM plans WHERE archived = 0 ORDER BY price_month DESC LIMIT 1')!.id
     return Number(run('INSERT INTO users (email, password_hash, is_admin, verified_at, plan_id, plan_source, created_at) VALUES (?,?,1,?,?,?,?)', email, hash, now(), best, 'manual', now()).lastInsertRowid)
   })
-  saveSetting('public_url', url); login(c, { id })
+  saveSetting('public_url', url); noteAddress(); login(c, { id })
   return c.redirect('/admin')
 })
 export function publicAddress(raw: string) {
@@ -130,6 +130,8 @@ r.post('/reset/:token', async (c) => {
 
 r.get('/google', (c) => {
   if (!googleReady()) return c.notFound()
+  // Google sends people back to the public address, so the cookie has to be made there too.
+  if (c.req.header('host') !== new URL(c.get('base')).host) return c.redirect(`${c.get('base')}/google?next=${encodeURIComponent(localPath(c.req.query('next')))}`)
   const state = randomToken(), verifier = randomToken()
   setCookie(c, 'google', JSON.stringify({ state, verifier, next: localPath(c.req.query('next')) }), { path: '/google', httpOnly: true, sameSite: 'Lax', secure: c.get('secure'), maxAge: 600 })
   return c.redirect('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({

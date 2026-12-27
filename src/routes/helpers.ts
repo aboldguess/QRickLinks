@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from 'hono'
 import { setCookie } from 'hono/cookie'
 import { startSession, type User } from '../lib/auth.ts'
+import { oldHosts } from '../lib/settings.ts'
 import type { Ctx, Env } from '../views/layout.ts'
 
 export function flash(c: Ctx, text: string, kind: 'good' | 'warn' | 'bad' = 'good', upgrade = false) {
@@ -31,7 +32,7 @@ export async function form(c: Ctx) {
   return { text, has: (k: string) => k in b, on: (k: string) => text(k) !== '', file: (k: string) => { const f = b[k]; return f instanceof File && f.size ? f : undefined } }
 }
 /** Hosts that belong to us, so links cannot point back at themselves. */
-export const ourHosts = (c: Ctx) => [new URL(c.get('base')).host, c.req.header('host') ?? '']
+export const ourHosts = (c: Ctx) => [new URL(c.get('base')).host, c.req.header('host') ?? '', ...oldHosts()]
 
 export function csv(rows: (string | number)[][]) {
   // A leading apostrophe stops spreadsheets running text that looks like a formula.

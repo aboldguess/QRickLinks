@@ -66,7 +66,7 @@ export function userPage(c: Ctx, u: User, plans: Plan[]) {
   })
 }
 
-const linkTable = (rows: any[]) => html`<div class="scroll"><table><tr><th>Link</th><th>Goes to</th><th class="r">Visits</th><th></th></tr>${rows.map((l) => html`<tr><td>${l.slug}${l.email ? html`<br><a href="/admin/users/${l.user_id}">${l.email}</a>` : ''}</td><td class="break">${bareUrl(l.url)}${l.blocked_reason ? html`<br><strong>Blocked: ${l.blocked_reason}</strong>` : ''}</td><td class="r">${num(l.visits)}</td><td>
+const linkTable = (rows: any[]) => html`<div class="scroll"><table><tr><th>Link</th><th>Goes to</th><th class="r">Visits</th><th></th></tr>${rows.map((l) => html`<tr><td>${l.slug}${l.email ? html`<br><a href="/admin/users/${l.user_id}">${l.email}</a>` : ''}</td><td class="break" style="min-width:14rem">${bareUrl(l.url)}${l.blocked_reason ? html`<br><strong>Blocked: ${l.blocked_reason}</strong>` : ''}</td><td class="r">${num(l.visits)}</td><td>
   <form method="post" action="/admin/links/${l.id}">${l.blocked_reason ? html`<button class="copy" name="action" value="unblock">Unblock</button>` : html`<label class="sr" for="why${l.id}">Reason</label><input id="why${l.id}" name="reason" placeholder="Reason" style="min-width:9rem"><button class="copy" name="action" value="block">Block</button>`}</form></td></tr>`)}</table></div>`
 
 export function linksAdmin(c: Ctx, q: string) {
@@ -106,7 +106,7 @@ export function settingsAdmin(c: Ctx) {
   const hook = `${c.get('base')}/stripe/webhook`
   return page(c, {
     title: 'Settings', nav: 'admin', body: html`<h1>Settings</h1>${sub('settings')}<form method="post">
-    <section class="section"><div><h2>Site</h2></div><div>${f('Public address', 'public_url', { required: true, hint: 'This is printed inside every code. Changing it later does not update codes that are already printed.' })}${f('Site name', 'site_name', { required: true })}${f('Business name', 'business_name')}${f('Support email', 'support_email', { type: 'email' })}
+    <section class="section"><div><h2>Site</h2></div><div>${f('Public address', 'public_url', { required: true, hint: 'This is printed inside every code. Changing it later does not update codes that are already printed.' })}${f('Earlier addresses that still work', 'old_addresses', { hint: 'Codes printed with these keep working, as long as each one still points at this server. Changing the public address adds the last one for you. Separate with commas.' })}${f('Site name', 'site_name', { required: true })}${f('Business name', 'business_name')}${f('Support email', 'support_email', { type: 'email' })}
       ${f('Websites nobody may link to', 'blocked_domains', { hint: 'Separate with commas' })}${select('New accounts', 'signups', setting('signups'), [['on', 'Anyone can sign up'], ['off', 'Closed']])}</div></section>
     <section class="section"><div><h2>Look</h2></div><div><div class="row">${f('Main colour', 'brand_color', { type: 'color', attrs: 'style="width:5rem;height:2.8rem;display:block;margin-top:.3rem"' })}${f('Text and button colour', 'ink_color', { type: 'color', attrs: 'style="width:5rem;height:2.8rem;display:block;margin-top:.3rem"' })}${f('Corner rounding', 'radius', { type: 'number', attrs: 'min="0" max="28"' })}</div>
       ${f('Home page headline', 'hero_title', { required: true })}${f('Home page text', 'hero_text', { required: true })}${f('Sign-up button', 'hero_cta', { required: true })}</div></section>

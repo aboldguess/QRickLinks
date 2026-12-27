@@ -5,6 +5,7 @@ import { randomToken, tooMany } from '../lib/auth.ts'
 import { codeSvg, linkSvg, payload, toPng } from '../lib/codes.ts'
 import { checkLink, suggestFix } from '../lib/health.ts'
 import { cleanDesign, createLink, deleteLink, InputError, listLinks, ownLink, updateLink, UTM_FIELDS, type Design, type Link, type LinkInput } from '../lib/links.ts'
+import { oldHosts } from '../lib/settings.ts'
 import { CREDIT_TEXT } from '../lib/geo.ts'
 import { LimitError, limitsFor, requireFlag } from '../lib/plans.ts'
 import { stats } from '../lib/visits.ts'
@@ -18,8 +19,11 @@ for (const p of ['/links', '/links/*', '/styles', '/styles/*', '/domains', '/dom
 const mine = (c: Ctx) => ownLink(c.get('user')!, Number(c.req.param('id')))
 
 const list = (c: Ctx, draft?: { url?: string; slug?: string }) => {
-  const q = (c.req.query('q') ?? '').trim(), tag = c.req.query('tag') ?? '', pageNo = Math.max(1, Math.trunc(Number(c.req.query('page'))) || 1)
-  return linksPage(c, { ...listLinks(c.get('user')!, { q, tag, offset: (pageNo - 1) * 50 }), q, tag, pageNo, draft })
+  const q = (c.req.query('q') ?? '').trim(), tag = c.req.query('tag') ?? '', at = (p: number) => listLinks(c.get('user')!, { q, tag, offset: (p - 1) * 50 })
+  let pageNo = Math.max(1, Math.trunc(Number(c.req.query('page'))) || 1), found = at(pageNo)
+  // Past the end, such as after deleting the last link on a page: show the last page there is.
+  if (!found.links.length && found.total) found = at(pageNo = Math.ceil(found.total / 50))
+  return linksPage(c, { ...found, q, tag, pageNo, draft })
 }
 r.get('/links', (c) => list(c, { url: c.req.query('url') }))
 /** Looks at the destination in the background, so making a link is instant. */
@@ -166,7 +170,7 @@ r.post('/domains', async (c) => {
   if (cap != null && get('SELECT count(*) AS n FROM domains WHERE user_id = ?', user.id)!.n >= cap) throw new LimitError('Your plan does not include another web address.')
   const host = f.text('host').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/\.$/, '')
   if (!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(host) || host.length > 253) throw new InputError('Enter an address such as go.yourshop.co.uk.')
-  if (host === new URL(c.get('base')).hostname) throw new InputError('That is this site\'s own address.')
+  if (host === new URL(c.get('base')).hostname || oldHosts().includes(host)) throw new InputError('That is this site\'s own address.')
   try { run('INSERT INTO domains (user_id, host, token, created_at) VALUES (?,?,?,?)', user.id, host, 'qricklinks-' + randomToken(12), now()) } catch (e) { if (isUniqueError(e)) throw new InputError('You have already added that address.'); throw e }
   return c.redirect('/domains')
 })
