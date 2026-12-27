@@ -1,7 +1,5 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { createRequire } from 'node:module'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { compress } from 'hono/compress'
@@ -10,6 +8,7 @@ import { html } from 'hono/html'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import type { Config } from './config.ts'
 import { get } from './db.ts'
+import { PUBLIC, VENDOR, VERSION } from './lib/assets.ts'
 import { sessionUser } from './lib/auth.ts'
 import { InputError } from './lib/links.ts'
 import { LimitError } from './lib/plans.ts'
@@ -28,9 +27,7 @@ import { guidePage, guidesPage, home, legalPage, message, notFound, pricingPage 
 import { GUIDES } from './views/guides.ts'
 import type { Env } from './views/layout.ts'
 
-const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url))
 const TYPES: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }
-const VENDOR = createRequire(import.meta.url).resolve('qrcode-generator').replace(/qrcode\.[a-z]+$/, 'qrcode.mjs')
 
 export function createApp(config: Pick<Config, 'access' | 'trustProxy'>) {
   const app = new Hono<Env>()
@@ -61,6 +58,11 @@ export function createApp(config: Pick<Config, 'access' | 'trustProxy'>) {
     }
     await next()
   })
+  app.use(async (c, next) => {
+    await next()
+    // Shared caches such as Cloudflare keep some files, spreadsheets included, unless told not to. One person's download must never reach another.
+    if (!c.res.headers.has('cache-control')) c.header('Cache-Control', 'private, no-store')
+  })
   app.use(compress())
   app.use(async (c, next) => {
     // form-action has to name Stripe because browsers apply it to redirects after a form is sent.
@@ -70,16 +72,16 @@ export function createApp(config: Pick<Config, 'access' | 'trustProxy'>) {
   app.use(bodyLimit({ maxSize: 3 * 1024 * 1024, onError: (c) => c.text('That file is too big.', 413) }))
 
   app.get('/assets/*', (c) => {
-    const rel = c.req.path.slice('/assets/'.length)
+    const [, version, rel] = c.req.path.match(/^\/assets\/(?:(v-[0-9a-f]+)\/)?(.*)$/)!
     const file = rel === 'vendor/qrcode.js' ? VENDOR : path.join(PUBLIC, path.normalize('/' + rel))
     const type = TYPES[path.extname(file).replace('.mjs', '.js')]
     if (!type || !fs.existsSync(file)) return c.text('Not found', 404)
     const tag = `"${Math.round(fs.statSync(file).mtimeMs).toString(36)}"`
-    c.header('ETag', tag); c.header('Cache-Control', rel.startsWith('fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache')
+    c.header('ETag', tag); c.header('Cache-Control', version === VERSION || rel.startsWith('fonts/') ? 'public, max-age=31536000, immutable' : 'no-store')
     if (c.req.header('if-none-match')?.includes(tag.slice(1, -1))) return c.body(null, 304)
     return c.body(fs.readFileSync(file), 200, { 'Content-Type': type })
   })
-  app.get('/favicon.svg', (c) => c.body(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 48 48"><rect x="-4" y="-4" width="48" height="48" rx="9" fill="${setting('brand_color')}"/><g fill="${setting('ink_color')}"><path fill-rule="evenodd" d="M4 0h20a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4zm2 6v16h16V6z"/><rect x="10" y="10" width="8" height="8" rx="1.500"/><path d="M32 0h8v8h-8zM32 12h8v8h-8zM12 32h8v8h-8zM0 32h8v8H0zM24 32h4v-4h4v-4h8v8h-4v8H24z"/></g></svg>`, 200, { 'Content-Type': 'image/svg+xml' }))
+  app.get('/favicon.svg', (c) => c.body(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 48 48"><rect x="-4" y="-4" width="48" height="48" rx="9" fill="${setting('brand_color')}"/><g fill="${setting('ink_color')}"><path fill-rule="evenodd" d="M4 0h20a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4zm2 6v16h16V6z"/><rect x="10" y="10" width="8" height="8" rx="1.500"/><path d="M32 0h8v8h-8zM32 12h8v8h-8zM12 32h8v8h-8zM0 32h8v8H0zM24 32h4v-4h4v-4h8v8h-4v8H24z"/></g></svg>`, 200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=3600' }))
   app.get('/favicon.ico', (c) => c.redirect('/favicon.svg', 301))
   app.get('/healthz', (c) => c.json({ ok: Boolean(get('SELECT 1 AS ok')) }))
   app.get('/robots.txt', (c) => c.text(`User-agent: *\nDisallow: /links\nDisallow: /admin\nDisallow: /account\nDisallow: /api\nSitemap: ${c.get('base')}/sitemap.xml\n`))

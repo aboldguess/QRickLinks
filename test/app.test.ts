@@ -227,3 +227,12 @@ test('pages that have run out or are not in the plan say something useful', asyn
   assert.match(await b.text('/links?page=99'), /Only one/); assert.match(await b.text('/bulk'), /Not in your plan.*href="\/pricing"/s)
   assert.match(await b.text('/styles'), /studio\.js/); await b.post('/styles', { name: 'House', fg: '#000000', bg: '#ffffff' }); assert.doesNotMatch(await b.text('/styles'), /studio\.js/)
 })
+
+test('a new version is never drawn with an old style sheet, and private files are never cached for others', async () => {
+  const v = new Browser(), css = (await v.text('/')).match(/href="(\/assets\/v-[0-9a-f]{12}\/style\.css)"/)![1], r = await v.go(css), cache = async (b: Browser, p: string) => (await b.go(p)).headers.get('cache-control')
+  assert.equal(r.status, 200); assert.match(r.headers.get('cache-control')!, /immutable/); assert.match(await r.text(), /\.dots i/)
+  const at = css.replace('style.css', ''); for (const f of ['app.js', 'maker.js', 'studio.js', 'qr-render.js', 'glyphs.js', 'vendor/qrcode.js', 'fonts/gabarito-latin-wght-normal.woff2']) assert.equal((await v.go(at + f)).status, 200, f)
+  assert.equal(await cache(v, '/assets/v-000000000000/style.css'), 'no-store'); assert.equal(await cache(v, '/assets/style.css'), 'no-store'); assert.equal((await v.go(at + '../../package.json')).status, 404)
+  const b = await member('biz@shop.test', 'Business'), l = await make(b)
+  for (const p of ['/links/export.csv', `/links/${l.id}/visits.csv`, `/links/${l.id}/preview.svg`, '/account/export.json']) { assert.equal((await b.go(p)).status, 200, p); assert.match((await cache(b, p))!, /private, no-store/, p); assert.match((await cache(v, p))!, /no-store/, p) }
+})

@@ -3,6 +3,7 @@ import { html, raw } from 'hono/html'
 import { getCookie, deleteCookie } from 'hono/cookie'
 import type { User } from '../lib/auth.ts'
 import type { Team } from '../lib/team.ts'
+import { asset } from '../lib/assets.ts'
 import { planById } from '../lib/plans.ts'
 import { setting } from '../lib/settings.ts'
 
@@ -37,11 +38,11 @@ export async function page(c: Ctx, p: Page) {
 ${p.description ? html`<meta name="description" content="${p.description}"><meta property="og:title" content="${p.title}"><meta property="og:description" content="${p.description}"><meta property="og:type" content="website">` : ''}
 ${p.index ? html`<link rel="canonical" href="${c.get('base')}${new URL(c.req.url).pathname}">` : html`<meta name="robots" content="noindex">`}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/assets/fonts/gabarito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/style.css">
+<link rel="preload" href="${asset('fonts/gabarito-latin-wght-normal.woff2')}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="${asset('style.css')}">
 <style>:root{--brand:${brand};--on-brand:${readable(brand) === '#000000' ? ink : '#ffffff'};--ink:${ink};--on-ink:${readable(ink)};--radius:${setting('radius')}px}</style>
-<script type="module" src="/assets/app.js"></script>
-${(p.scripts ?? []).map((s) => html`<script type="module" src="/assets/${s}"></script>`)}
+<script type="module" src="${asset('app.js')}"></script>
+${(p.scripts ?? []).map((s) => html`<script type="module" src="${asset(s)}"></script>`)}
 </head>
 <body class="${user && !p.index ? 'app' : 'site'}">
 <a class="skip" href="#main">Skip to content</a>

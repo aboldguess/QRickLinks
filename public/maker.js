@@ -1,5 +1,5 @@
 // The free code maker on the home page. Runs entirely in the browser: nothing typed here is sent anywhere.
-import qrcode from '/assets/vendor/qrcode.js'
+import qrcode from './vendor/qrcode.js'
 import { renderQr } from './qr-render.js'
 
 const form = document.getElementById('maker'), sticker = document.getElementById('sticker'), note = document.getElementById('sticker-note'), go = document.getElementById('editable')

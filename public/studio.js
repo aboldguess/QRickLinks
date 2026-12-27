@@ -1,5 +1,5 @@
 // Live preview for the style editor.
-import qrcode from '/assets/vendor/qrcode.js'
+import qrcode from './vendor/qrcode.js'
 import { renderQr, scanWarning } from './qr-render.js'
 
 const form = document.querySelector('[data-studio]')
