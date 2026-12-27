@@ -121,11 +121,11 @@ export function settingsAdmin(c: Ctx) {
 }
 
 const out = (href: string, label: string) => html`<a href="${href}" target="_blank" rel="noopener">${label}</a>`
-export function mapAdmin(c: Ctx, here: { country: string; city: string } | null, typed = '', error = '') {
+export function mapAdmin(c: Ctx, here: { country: string; city: string; ip: string; radius?: number; proxy: boolean } | null, typed = '', error = '') {
   const g = geoStatus(), keys = hasKeys(), fixedId = Boolean(envValue('maxmind_account_id')), fixedKey = Boolean(envValue('maxmind_license_key')), fixed = fixedId && fixedKey
   const inEnv = 'Set in the server\'s environment, so it cannot be changed here.'
   const state = g.working ? html`<div class="note" role="status" data-refresh="4"><p><strong>Downloading the city database.</strong> It is tens of megabytes, so it can take a few minutes. This page updates by itself.</p></div>`
-    : g.ready ? html`<div class="note"><p><span class="state ok"></span> <strong>It is working.</strong> ${here?.city ? html`You appear to be in or near ${here.city}, ${countryName(here.country)}.` : here ? 'Your own connection could not be placed in a town, which is normal for some connections.' : 'You are on the same network as this server, so your own town cannot be looked up. Scan a code with a phone on mobile data to try it.'}</p>
+    : g.ready ? html`<div class="note"><p><span class="state ok"></span> <strong>It is working.</strong> ${here?.proxy ? html`But this server sees you as ${here.ip}, which belongs to Cloudflare and not to you. Your proxy is hiding visitors' addresses, so towns will be missing or wrong.` : here?.city ? html`You appear to be in or near ${here.city}, ${countryName(here.country)}${here.radius ? `, give or take ${num(here.radius)} km` : ''}. We see your address as ${here.ip}.` : here ? html`We see your address as ${here.ip}. MaxMind knows its country${here.country ? ` (${countryName(here.country)})` : ''} but not its town, so your own visits do not get a dot. That is common for phones and for some home broadband. If that is not <a href="https://www.google.com/search?q=what+is+my+ip" target="_blank" rel="noopener">your address</a>, a proxy is hiding it.` : 'You are on the same network as this server, so your own town cannot be looked up. Scan a code with a phone on mobile data to try it.'}</p>
         <p>City database from ${date(g.built)}, last checked ${g.checked ? date(g.checked) : 'never'}. New versions are fetched for you, usually twice a week.</p></div>`
     : keys && !g.problem ? html`<div class="note"><p>Your details are saved. The download starts within ten minutes, or press "Check for a new version now".</p></div>` : ''
   return page(c, {

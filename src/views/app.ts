@@ -69,7 +69,7 @@ function linkHead(c: Ctx, l: Link, tab: string, extra: unknown = '') {
 /** What to say when there are no towns to show: an upgrade, a setup step for the owner, or that they are on their way. */
 function cityHint(user: User) {
   if (!citiesReady()) return user.is_admin ? html`<p class="hint">Want towns and cities here too? <a href="/admin/map">Set up the visitor map</a>. It is free and takes about ten minutes.</p>` : ''
-  return limitsFor(user).cities ? html`<p class="hint">Towns and cities will appear here as new visits come in.</p>` : html`<p>See which towns and cities people scan from. <a class="lock" href="/pricing">Upgrade</a></p>`
+  return limitsFor(user).cities ? html`<p class="hint">None of these visits could be placed in a town. Visits from before towns were turned on keep only their country, and for many phones and some home broadband only the country is known.</p>` : html`<p>See which towns and cities people scan from. <a class="lock" href="/pricing">Upgrade</a></p>`
 }
 
 export function resultsPage(c: Ctx, l: Link, s: Stats, days: number) {

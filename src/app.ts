@@ -14,7 +14,8 @@ import { sessionUser } from './lib/auth.ts'
 import { InputError } from './lib/links.ts'
 import { LimitError } from './lib/plans.ts'
 import { oldHosts, setting } from './lib/settings.ts'
-import { isLan } from './lib/web.ts'
+import net from 'node:net'
+import { isCloudflare, isLan } from './lib/web.ts'
 import { back, flash } from './routes/helpers.ts'
 import { accountRoutes } from './routes/account.ts'
 import { adminRoutes } from './routes/admin.ts'
@@ -42,7 +43,10 @@ export function createApp(config: Pick<Config, 'access' | 'trustProxy'>) {
     const fwd = trusted ? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() : ''
     const proto = (trusted && c.req.header('x-forwarded-proto')?.split(',')[0].trim()) || new URL(c.req.url).protocol.replace(':', '')
     const host = c.req.header('host') ?? new URL(c.req.url).host
-    c.set('ip', fwd || peer); c.set('secure', proto === 'https')
+    // A second proxy, such as Caddy or nginx, often passes on Cloudflare's address in place of the visitor's.
+    // Cloudflare always sets this header itself, so it is believed only when the visit came through Cloudflare.
+    const near = fwd || peer, real = isCloudflare(near) ? c.req.header('cf-connecting-ip')?.trim() ?? '' : ''
+    c.set('ip', net.isIP(real) ? real : near); c.set('secure', proto === 'https')
     c.set('base', (setting('public_url') || `${proto}://${host}`).replace(/\/+$/, ''))
 
     c.header('X-Content-Type-Options', 'nosniff'); c.header('Referrer-Policy', 'strict-origin-when-cross-origin'); c.header('X-Frame-Options', 'DENY')
