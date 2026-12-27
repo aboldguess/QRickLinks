@@ -2,10 +2,9 @@ import crypto from 'node:crypto'
 import { all, get, now, run, tx } from '../db.ts'
 import { KEEP_DAYS, locate, noteCitySaved } from './geo.ts'
 import { internal, saveInternal } from './settings.ts'
+import { countryName } from './countries.ts'
 import type { Link } from './links.ts'
 
-const names = new Intl.DisplayNames(['en-GB'], { type: 'region' })
-export const countryName = (code: string) => { if (!code) return 'Unknown'; try { return names.of(code) ?? code } catch { return code } }
 
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|slack|discord|embedly|curl|wget|python|java\/|go-http|headless|monitor|uptime|lighthouse|link checker|skypeuri|vkshare|bingpreview/i
 export const isBot = (ua: string) => !ua || BOT.test(ua)
@@ -34,6 +33,13 @@ export function recordVisit(link: Link, kind: 'scan' | 'click', v: { ip: string;
     run('INSERT INTO visits (link_id, at, kind, visitor, country, region, city, lat, lon, device, os, browser, referrer) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', link.id, now(), kind, visitorId(v.ip, v.ua, link.id), p.country, p.region, p.city, p.lat, p.lon, a.device, a.os, a.browser, ref)
     run(kind === 'scan' ? 'UPDATE links SET scans = scans + 1 WHERE id = ?' : 'UPDATE links SET clicks = clicks + 1 WHERE id = ?', link.id)
   })
+}
+
+/** Counts a press on one of the links on a page. Only a number for each day is kept, nothing about the person. */
+export const recordTap = (linkId: number, item: string) => run('INSERT INTO taps (link_id, item, day, n) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1', linkId, item, now().slice(0, 10))
+export function taps(link: Link, days: number) {
+  const n = new Map(all('SELECT item, sum(n) AS n FROM taps WHERE link_id = ? AND day > ? GROUP BY item', link.id, new Date(Date.now() - days * 864e5).toISOString().slice(0, 10)).map((r) => [r.item, r.n as number]))
+  return (link.page?.items ?? []).map((i) => ({ name: i.label, n: n.get(i.id) ?? 0 })).sort((a, b) => b.n - a.n)
 }
 
 export interface Stats {
@@ -70,4 +76,7 @@ export function stats(scope: { linkId: number } | { userId: number }, days: numb
   }
 }
 
-export const purgeOldVisits = () => run('DELETE FROM visits WHERE at < ?', new Date(Date.now() - KEEP_DAYS * 864e5).toISOString())
+export function purgeOldVisits() {
+  const before = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString()
+  run('DELETE FROM visits WHERE at < ?', before); run('DELETE FROM taps WHERE day < ?', before)
+}

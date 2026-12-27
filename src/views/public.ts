@@ -2,10 +2,13 @@ import { html, raw } from 'hono/html'
 import qrcode from 'qrcode-generator'
 import { renderQr } from '../../public/qr-render.js'
 import { billingReady } from '../lib/billing.ts'
-import { COUNT_LABELS, FLAG_LABELS, plans, price, type Plan } from '../lib/plans.ts'
+import { userById } from '../lib/auth.ts'
+import { logoUri } from '../lib/codes.ts'
+import type { Link } from '../lib/links.ts'
+import { COUNT_LABELS, FLAG_LABELS, freePlan, limitsFor, plans, price, type Plan } from '../lib/plans.ts'
 import { money, setting } from '../lib/settings.ts'
 import { GUIDES } from './guides.ts'
-import { field, num, page, type Ctx } from './layout.ts'
+import { field, num, page, readable, type Ctx } from './layout.ts'
 import { citiesHeld, citiesReady } from '../lib/geo.ts'
 import { barChart, credit } from './charts.ts'
 
@@ -30,7 +33,7 @@ function planCard(p: Plan, c: Ctx) {
       : html`<form method="get" action="/billing/start"><input type="hidden" name="plan" value="${p.id}">
           <button class="button if-month" name="interval" value="month">${billingReady() ? `Choose ${p.name}` : `Tell me when ${p.name} opens`}</button>
           <button class="button if-year" name="interval" value="year">${billingReady() ? `Choose ${p.name}` : `Tell me when ${p.name} opens`}</button></form>`}
-    <ul>${(['links', 'custom_names'] as const).map(count)}<li>Scan history: ${history}</li>${(['themes', 'domains'] as const).map(count)}
+    <ul>${(L.total_links == null ? ['links', 'custom_names'] as const : L.links == null || L.links >= L.total_links ? ['total_links', 'custom_names'] as const : ['total_links', 'links', 'custom_names'] as const).map(count)}<li>Scan history: ${history}</li>${(['pages', 'themes', 'domains', 'seats'] as const).map(count)}
       ${(Object.keys(FLAG_LABELS) as (keyof typeof FLAG_LABELS)[]).filter((k) => k !== 'cities' || citiesReady()).map((k) => html`<li class="${L[k] ? '' : 'no'}">${L[k] ? '' : html`<span class="sr">Not included: </span>`}${FLAG_LABELS[k]}</li>`)}</ul>
   </section>`
 }
@@ -40,7 +43,7 @@ const pricing = (c: Ctx) => html`<div class="pricing">
   <div class="plans">${plans().map((p) => planCard(p, c))}</div></div>`
 
 const faq = () => html`<div class="faq">
-  <details><summary>What happens to my printed codes if I stop paying?</summary><p>They keep working and keep sending people to the right place. You go back to the free plan, which limits new links and how far back you can see results. It never switches off what you have already printed.</p></details>
+  <details><summary>What happens to my printed codes if I stop paying?</summary><p>They keep working and keep sending people to the right place. You go back to the free plan, which limits your links and how far back you can see results.${freePlan().limits.total_links == null ? '' : ' Links over that limit still work, but you need to upgrade to change where they go.'} It never switches off what you have already printed.</p></details>
   <details><summary>How can a printed code change where it goes?</summary><p>The code holds a short address on this site, not your final address. When someone scans it, we look up where you want it to go today and send them there.</p></details>
   <details><summary>Do people need an app to scan it?</summary><p>No. The camera on any recent iPhone or Android phone reads QR codes by itself.</p></details>
   <details><summary>What do you record when someone scans?</summary><p>The time, the country${citiesHeld() ? ', the nearest town or city we can work out' : ''}, the type of phone or browser, and the website they came from if there is one. We do not store IP addresses and we do not put cookies on your visitors.</p>${citiesHeld() ? credit : ''}</details>
@@ -94,7 +97,7 @@ export function home(c: Ctx) {
 
 export const pricingPage = (c: Ctx) => page(c, {
   title: 'Pricing', nav: 'pricing', index: true, description: 'Plans for QR codes and short links you can change after printing. Printed codes keep working even if you stop paying.',
-  body: html`<h1>Pricing</h1><p>If you stop paying, every code you have printed keeps working.</p>
+  body: html`<h1>Pricing</h1>${c.get('team') ? html`<p class="note">Plans you choose here are for your own account, not the one you are working in.</p>` : ''}<p>If you stop paying, every code you have printed keeps working.</p>
   ${billingReady() ? '' : html`<p class="note">Paid plans are not on sale yet. Choose one and we will email you when they open.</p>`}${pricing(c)}<h2 style="margin-top:3rem">Questions people ask</h2>${faq()}`,
 })
 
@@ -112,17 +115,29 @@ export function legalPage(c: Ctx, which: 'terms' | 'privacy') {
   const contact = mail ? html`<a href="mailto:${mail}">${mail}</a>` : 'the address on our website'
   const body = which === 'terms' ? html`<h1>Terms</h1><p>These terms are between you and ${who}. By creating an account you agree to them.</p>
     <h2>What you get</h2><p>Short links and QR codes that send people to web addresses you choose, and figures about how often they are used. What is included depends on your plan, as shown on the <a href="/pricing">pricing page</a>.</p>
-    <h2>Paying and cancelling</h2><p>Paid plans renew each month or year until you cancel. You can cancel from your account page at any time and keep the plan until the end of the period you have paid for. After that your account moves to the free plan and the links you have made keep working. Nothing here affects your legal rights as a consumer.</p>
+    <h2>Paying and cancelling</h2><p>Paid plans renew each month or year until you cancel. You can cancel from your account page at any time and keep the plan until the end of the period you have paid for. After that your account moves to the free plan and the links you have made keep working.${freePlan().limits.total_links == null ? '' : ' If you have more links than the free plan includes, you cannot change where the extra ones go until you upgrade.'} Nothing here affects your legal rights as a consumer.</p>
     <h2>What is not allowed</h2><p>Do not use links to deceive people, spread malware, collect passwords, send spam, or point to anything illegal. We may block a link or close an account that does. If we block a link by mistake, write to us and we will look at it again.</p>
     <h2>Keeping the service running</h2><p>We work to keep links available but cannot promise the service will never be interrupted. If we ever have to close it, we will give account holders at least 90 days' notice and a way to export their links.</p>
     <h2>Contact</h2><p>Write to ${contact}.</p>`
     : html`<h1>Privacy</h1><p>${who} is responsible for the information described here.</p>
     <h2>If you scan or click a link</h2><p>We record the time, the country${citiesHeld() ? ', the approximate town or city' : ''}, the type of device and browser, and the website you came from. We use your IP address for a moment to work out ${citiesHeld() ? 'the country and town' : 'the country'} and to count repeat visits within the same day, and then discard it. ${citiesHeld() ? 'We look it up on our own server and do not send it to anyone. ' : ''}We do not store it, we do not set cookies, and we cannot tell who you are. These records are deleted after about two years.</p>${citiesHeld() ? credit : ''}
-    <h2>If you have an account</h2><p>We store your email address, your name if you give one, a scrambled copy of your password, and the links and pictures you add. We use one cookie to keep you logged in. ${billingReady() ? 'Payments are handled by Stripe, and we never see your card number.' : ''}</p>
+    <h2>If you have an account</h2><p>We store your email address, your name if you give one, a scrambled copy of your password, and the links and pictures you add. If you invite people to your account, they can see its links and results, and you can see their email address. We use one cookie to keep you logged in. ${billingReady() ? 'Payments are handled by Stripe, and we never see your card number.' : ''}</p>
     <h2>Checking destinations</h2><p>Our server visits the pages your links point to, to show their titles and tell you if they stop working.</p>
     <h2>Your choices</h2><p>You can download your links or delete your account from your account page. Deleting it removes your links and their figures straight away. For anything else, or to complain, write to ${contact}. In the UK you can also contact the Information Commissioner's Office.</p>`
   return page(c, { title: which === 'terms' ? 'Terms' : 'Privacy', index: true, body: html`<article class="prose">${body}</article>` })
 }
+
+/** The page itself, also shown as a preview in the editor. Presses are counted, except behind a password. */
+export function linkPageBody(c: Ctx, l: Link, live = true) {
+  const p = l.page!, logo = logoUri(l.design.logoId), site = setting('site_name'), owner = userById(l.user_id)
+  const href = (i: { id: string; url: string }) => (live && !l.password_hash && /^http/.test(i.url) ? `/${l.code}/go/${i.id}` : i.url)
+  // A phone number or email has to open directly, so the browser reports the press on the side.
+  const ping = (i: { id: string; url: string }) => (live && !l.password_hash && !/^http/.test(i.url) ? html`ping="/${l.code}/go/${i.id}"` : '')
+  return html`<div class="linkpage" style="--item:${l.design.fg};--on-item:${readable(l.design.fg)}">${logo ? html`<img src="${logo}" alt="">` : ''}<h1>${p.title}</h1>${p.text ? html`<p>${p.text}</p>` : ''}
+    ${p.items.length ? html`<ul>${p.items.map((i) => html`<li><a href="${href(i)}" ${ping(i)} rel="noopener">${i.label}</a></li>`)}</ul>` : html`<p>Nothing here yet.</p>`}
+    <p class="made">${owner && limitsFor(owner).unbranded ? '' : html`Made with <a href="${c.get('base')}">${site}</a>. `}<a href="${c.get('base')}/report?link=${encodeURIComponent(`${c.get('base')}/${l.slug}`)}">Report this page</a></p></div>`
+}
+export const linkPage = (c: Ctx, l: Link) => page(c, { title: l.page!.title, plain: true, bare: true, description: l.page!.text || l.page!.title, body: linkPageBody(c, l) })
 
 export const message = (c: Ctx, title: string, text: unknown, status = 200, extra: unknown = '') => page(c, { title, status, body: html`<div class="narrow"><h1>${title}</h1><p>${text}</p>${extra}</div>` })
 export const notFound = (c: Ctx) => message(c, 'There is nothing at this address', 'Check the spelling. If you scanned a code, the owner may have deleted its link.', 404, html`<a class="button line" href="/">Go to the home page</a>`)

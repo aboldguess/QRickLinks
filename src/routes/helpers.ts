@@ -1,6 +1,9 @@
 import type { MiddlewareHandler } from 'hono'
 import { setCookie } from 'hono/cookie'
 import { startSession, type User } from '../lib/auth.ts'
+import { teamsOf, workIn } from '../lib/team.ts'
+import { get } from '../db.ts'
+import { InputError } from '../lib/links.ts'
 import { oldHosts } from '../lib/settings.ts'
 import type { Ctx, Env } from '../views/layout.ts'
 
@@ -15,10 +18,27 @@ export function back(c: Ctx, fallback = '/links') {
 export const localPath = (p: string | undefined) => (p && /^\/(?![/\\])[^\s\\]*$/.test(p) ? p : '/links')
 export function login(c: Ctx, user: Pick<User, 'id'>) {
   const s = startSession(user.id)
+  // Someone who only ever works in another person's account goes straight there.
+  const team = teamsOf(user.id)[0]
+  if (team && !get('SELECT 1 FROM links WHERE user_id = ?', user.id)) workIn(s.token, team.account.id)
   setCookie(c, 'session', s.token, { path: '/', httpOnly: true, sameSite: 'Lax', secure: c.get('secure'), maxAge: s.maxAge })
 }
 export const needUser: MiddlewareHandler<Env> = async (c, next) => {
   if (!c.get('user')) { const u = new URL(c.req.url); return c.redirect(`/login?next=${encodeURIComponent(c.req.method === 'GET' ? u.pathname + u.search : '/links')}`) }
+  await next()
+}
+/** For the pages about links: works on the team's account when one is chosen, within what the person's role allows. */
+export const asTeam: MiddlewareHandler<Env> = async (c, next) => {
+  const team = c.get('team')
+  if (team) {
+    c.set('user', team.account)
+    const reading = c.req.method === 'GET' || c.req.method === 'HEAD'
+    if (c.req.path.startsWith('/domains')) { if (reading) return c.redirect('/links'); throw new InputError('Only the owner of the account can change its web addresses.') }
+    if (team.role === 'viewer') {
+      if (!reading) throw new InputError('You can look at results in this account, but not change anything.')
+      if (/^\/(styles|bulk)|\/(page|settings|style)$/.test(c.req.path)) return c.redirect(c.req.path.match(/^\/links\/\d+/)?.[0] ?? '/links')
+    }
+  }
   await next()
 }
 export const needAdmin: MiddlewareHandler<Env> = async (c, next) => {

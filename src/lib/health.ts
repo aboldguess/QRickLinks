@@ -42,7 +42,8 @@ export async function inspect(url: string): Promise<Health> {
   }
 }
 
-export async function checkLink(link: Link) {
+export async function checkLink(link: Link): Promise<Health> {
+  if (link.page) return { state: 'ok', note: 'This link opens its own page.' }
   const h = await inspect(link.url)
   let preview: Buffer | null = null, mime: string | null = null
   if (h.image) {
@@ -66,7 +67,7 @@ export async function suggestFix(link: Link) {
 
 export async function monitorLinks(batch = 40) {
   const due = all<{ id: number }>(`SELECT l.id FROM links l JOIN users u ON u.id = l.user_id JOIN plans p ON p.id = u.plan_id
-    WHERE l.paused = 0 AND l.blocked_reason IS NULL AND u.suspended_at IS NULL AND json_extract(p.limits, '$.monitoring') = 1
+    WHERE l.paused = 0 AND l.page IS NULL AND l.blocked_reason IS NULL AND u.suspended_at IS NULL AND json_extract(p.limits, '$.monitoring') = 1
       AND (l.checked_at IS NULL OR l.checked_at < ?) AND (l.expires_at IS NULL OR l.expires_at > ?) ORDER BY l.checked_at LIMIT ?`,
   new Date(Date.now() - 864e5).toISOString(), now(), batch)
   for (const { id } of due) {

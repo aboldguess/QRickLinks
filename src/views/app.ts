@@ -4,12 +4,16 @@ import { billingReady, hasLivePlan } from '../lib/billing.ts'
 import { payload } from '../lib/codes.ts'
 import { all } from '../db.ts'
 import { destination, FORMATS, PALETTE, tagsOf, UTM_FIELDS, type Design, type Link } from '../lib/links.ts'
-import { allowance, COUNT_LABELS, limitsFor, planById, used } from '../lib/plans.ts'
+import { allowance, COUNT_LABELS, isExtra, limitsFor, planById, totalAllowance, used } from '../lib/plans.ts'
+import { invitesOf, membersOf, ROLES, teamsOf } from '../lib/team.ts'
 import { mailReady } from '../lib/mail.ts'
+import { COUNTRIES } from '../lib/countries.ts'
+import { DEVICES, goesTo, MAX_ITEMS, MAX_RULES, type Rule } from '../lib/pages.ts'
 import { money, setting } from '../lib/settings.ts'
 import type { Stats } from '../lib/visits.ts'
 import { citiesReady } from '../lib/geo.ts'
 import { barChart, cityRanking, closeUp, credit, hourChart, ranking, worldMap } from './charts.ts'
+import { linkPageBody } from './public.ts'
 import { bareUrl, checkbox, date, field, num, page, plural, select, type Ctx } from './layout.ts'
 
 const STATES: Record<string, [string, string]> = { ok: ['ok', 'Destination works'], warn: ['warn', 'Could not check'], down: ['down', 'Destination broken'], unknown: ['', 'Not checked yet'] }
@@ -17,10 +21,11 @@ function linkState(l: Link) {
   if (l.blocked_reason) return ['down', 'Blocked']
   if (l.paused) return ['', 'Paused']
   if (l.expires_at && l.expires_at < new Date().toISOString()) return ['', 'Expired']
+  if (l.page) return l.page.items.length ? ['ok', 'Page is live'] : ['warn', 'Page has no links yet']
   return STATES[l.health]
 }
 export const linkBase = (l: Link, base: string) => (l.host ? `https://${l.host}` : base)
-const name = (l: Link) => l.title || l.page_title || l.slug
+const name = (l: Link) => l.title || l.page?.title || l.page_title || l.slug
 
 function localWarning(c: Ctx) {
   const host = new URL(c.get('base')).hostname
@@ -29,25 +34,26 @@ function localWarning(c: Ctx) {
 }
 
 export function linksPage(c: Ctx, o: { links: Link[]; total: number; q: string; tag: string; pageNo: number; draft?: { url?: string; slug?: string } }) {
-  const user = c.get('user')!, a = allowance(user, 'links'), n = allowance(user, 'custom_names'), base = c.get('base'), tags = tagsOf(user)
+  const user = c.get('user')!, a = allowance(user, 'links'), t = totalAllowance(user), n = allowance(user, 'custom_names'), base = c.get('base'), tags = tagsOf(user)
+  const viewer = c.get('team')?.role === 'viewer'
   const pages = Math.ceil(o.total / 50), qs = (p: number) => `/links?${new URLSearchParams({ q: o.q, tag: o.tag, page: String(p) })}`
   const doms = all('SELECT id, host FROM domains WHERE user_id = ? AND verified_at IS NOT NULL', user.id)
   return page(c, {
     title: 'Links', nav: 'links', body: html`${localWarning(c)}
     ${mailReady() && !user.verified_at ? html`<div class="note warn"><p>Confirm your email address to start making links. We sent a message to ${user.email}.</p><form method="post" action="/account/verify"><button class="button small">Send it again</button></form></div>` : ''}
-    <form class="maker" method="post" action="/links"><label for="f-url">Where should people end up?</label>
+    ${viewer ? '' : html`<form class="maker" method="post" action="/links"><label for="f-url">Where should people end up?</label>
       <div class="line-in"><input id="f-url" name="url" required placeholder="yourshop.co.uk/menu" value="${o.draft?.url ?? ''}" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"><button class="button">Make link and code</button></div>
       <details ${o.draft?.slug ? 'open' : ''}><summary>Choose the name, title or tags</summary><div class="row">
         ${field('Link name', 'slug', o.draft?.slug, { placeholder: 'summer-menu', hint: n.limit == null ? 'Leave blank for three random words' : `${plural(n.left, 'choice')} left this month` })}
         ${field('Title, only you see this', 'title', '', { hint: 'Such as "Window sticker"' })}${field('Tags', 'tags', '', { hint: 'Separate with commas' })}
         ${doms.length ? select('Web address', 'domain_id', '', [['', new URL(base).host], ...doms.map((d): [string, string] => [String(d.id), d.host])]) : ''}</div></details>
-      <p class="meter">${a.limit == null ? 'No limit on new links with your plan.' : `${num(a.left)} of ${num(a.limit)} new links left this month.`} ${a.limit != null && a.left <= 3 ? html`<a href="/pricing" style="color:inherit">Get more</a>` : ''}</p></form>
-    <div class="page-head"><h1>Links</h1>${user.is_admin || limitsFor(user).monitoring ? html`<form method="post" action="/links/check"><button class="button line small">Check all destinations</button></form>` : ''}</div>
+      <p class="meter">${t.limit != null && t.left <= a.left ? `You have ${num(t.used)} of the ${plural(t.limit, 'link')} your plan includes.` : a.limit == null ? 'No limit on new links with your plan.' : `${num(a.left)} of ${num(a.limit)} new links left this month.`} ${Math.min(a.left, t.left) <= 3 ? html`<a href="/pricing" style="color:inherit">Get more</a>` : ''} Several places to send people? <a href="/links/page" style="color:inherit">Make a page of links</a></p></form>`}
+    <div class="page-head"><h1>Links</h1>${!viewer && (user.is_admin || limitsFor(user).monitoring) ? html`<form method="post" action="/links/check"><button class="button line small">Check all destinations</button></form>` : ''}</div>
     ${o.total || o.q || o.tag ? html`<form class="toolbar" method="get"><div><label class="sr" for="q">Search links</label><input id="q" type="search" name="q" value="${o.q}" placeholder="Search links"></div>
       ${tags.length ? html`<div><label class="sr" for="tag">Show tag</label><select id="tag" name="tag" data-go><option value="">All tags</option>${tags.map((t) => html`<option ${t === o.tag ? 'selected' : ''}>${t}</option>`)}</select></div>` : ''}<button class="button line small">Search</button>${limitsFor(user).export ? html`<a href="/links/export.csv">Download as spreadsheet</a>` : ''}</form>` : ''}
     ${o.links.length ? html`<ul class="links">${o.links.map((l) => { const [cls, label] = linkState(l), b = linkBase(l, base); return html`<li class="link">
       <a href="/links/${l.id}/style" aria-label="Style the code for ${name(l)}"><img src="/links/${l.id}/code.svg?v=${encodeURIComponent(l.design.fg + l.design.bg + l.design.pattern + l.design.format + l.design.caption + l.design.logoId + l.design.eyes + l.design.margin + l.gtin + b)}" alt="" loading="lazy" width="80" height="80"></a>
-      <div><h2><a href="/links/${l.id}">${name(l)}</a></h2><p><span class="break">${bareUrl(b)}/${l.slug}</span> <button type="button" class="copy" data-copy="${b}/${l.slug}">Copy</button></p><p class="to">Goes to ${bareUrl(l.url)}</p>
+      <div><h2><a href="/links/${l.id}">${name(l)}</a></h2><p><span class="break">${bareUrl(b)}/${l.slug}</span> <button type="button" class="copy" data-copy="${b}/${l.slug}">Copy</button></p><p class="to">${l.page ? 'Opens' : 'Goes to'} ${goesTo(l)}${l.rules.length ? ', with exceptions' : ''}</p>
         <p><span class="state ${cls}">${label}</span> ${l.tags ? l.tags.split(',').map((t) => html` <a class="tag" href="/links?tag=${encodeURIComponent(t)}">${t}</a>`) : ''}</p></div>
       <p class="tally"><strong>${num(l.scans + l.clicks)}</strong><span>${l.scans + l.clicks === 1 ? 'visit' : 'visits'}</span></p>
       <div class="actions"><a class="button line small" href="/links/${l.id}/code.png?size=1200&amp;download=1">Download</a></div></li>` })}</ul>
@@ -61,9 +67,9 @@ function linkHead(c: Ctx, l: Link, tab: string, extra: unknown = '') {
   const t = (key: string, text: string) => html`<a href="/links/${l.id}${key ? '/' + key : ''}" ${tab === key ? raw('aria-current="page"') : ''}>${text}</a>`
   return html`<p class="crumb"><a href="/links">All links</a></p><div class="page-head" style="margin-bottom:.4rem"><h1 class="break">${name(l)}</h1><span class="state ${cls}">${label}</span></div>
     <p class="addresses"><span>${bareUrl(b)}/${l.slug} <button type="button" class="copy" data-copy="${b}/${l.slug}">Copy</button></span><span>${bareUrl(b)}/${l.code} <button type="button" class="copy" data-copy="${b}/${l.code}">Copy</button></span></p>
-    <p class="break quiet">Goes to <a href="${destination(l)}" rel="noopener noreferrer" target="_blank">${bareUrl(l.url)}</a></p>
+    <p class="break quiet">${l.page ? html`Opens ${goesTo(l)}` : html`Goes to <a href="${destination(l)}" rel="noopener noreferrer" target="_blank">${bareUrl(l.url)}</a>`}${l.rules.length ? html`, with <a href="/links/${l.id}/settings#rules">${plural(l.rules.length, 'exception')}</a>` : ''}</p>
     ${l.blocked_reason ? html`<div class="note bad"><p>This link was blocked by the site owner: ${l.blocked_reason}. Visitors see a warning page.</p></div>` : ''}${extra}
-    <nav class="tabs" aria-label="This link">${t('', 'Results')}${t('style', 'Style and download')}${t('settings', 'Settings')}</nav>`
+    <nav class="tabs" aria-label="This link">${t('', 'Results')}${c.get('team')?.role === 'viewer' ? '' : html`${l.page ? t('page', 'Page') : ''}${t('style', 'Style and download')}${t('settings', 'Settings')}`}</nav>`
 }
 
 /** What to say when there are no towns to show: an upgrade, a setup step for the owner, or that they are on their way. */
@@ -72,21 +78,23 @@ function cityHint(user: User) {
   return limitsFor(user).cities ? html`<p class="hint">None of these visits could be placed in a town. Visits from before towns were turned on keep only their country, and for many phones and some home broadband only the country is known.</p>` : html`<p>See which towns and cities people scan from. <a class="lock" href="/pricing">Upgrade</a></p>`
 }
 
-export function resultsPage(c: Ctx, l: Link, s: Stats, days: number) {
+export function resultsPage(c: Ctx, l: Link, s: Stats, days: number, pressed: { name: string; n: number }[] = []) {
+  const presses = pressed.reduce((t, p) => t + p.n, 0)
   const user = c.get('user')!, max = limitsFor(user).stats_days
   const ranges: [number, string][] = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year'], [730, '2 years']]
   return page(c, {
     title: name(l), nav: 'links', body: html`${linkHead(c, l, '')}
     <p class="subnav"><span>Show the last</span>${ranges.map(([d, t]) => d <= max ? html`<a href="?days=${d}" ${d === days ? raw('aria-current="true"') : ''}>${t}</a>` : html`<a href="/pricing" class="quiet">${t} <span class="lock">Upgrade</span></a>`)}${limitsFor(user).export ? html`<a href="/links/${l.id}/visits.csv">Download as spreadsheet</a>` : ''}</p>
     <dl class="figures"><div><dt>Visits</dt><dd>${num(s.total)}</dd></div><div><dt>Scans</dt><dd>${num(s.scans)}</dd></div><div><dt>Clicks</dt><dd>${num(s.clicks)}</dd></div><div><dt>Different people each day</dt><dd>${num(s.unique)}</dd></div></dl>
+    ${presses ? html`<div class="breakdown" style="margin-bottom:2.2rem">${ranking('Links pressed on the page', pressed, presses, MAX_ITEMS)}</div>` : ''}
     ${s.total ? html`${barChart(s.series, 'Visits')}<div class="breakdown">
       <section style="grid-column:1/-1">${worldMap(s.countries, s.cities)}${s.cities.length ? html`${closeUp(s.cities)}${credit}` : cityHint(user)}</section>${ranking('Countries', s.countries, s.total)}${s.cities.length ? cityRanking(s.cities, s.total) : ''}${ranking('Devices', s.devices, s.total)}${hourChart(s.hours)}
       ${ranking('Came from', s.referrers, s.total)}${ranking('Browsers', s.browsers, s.total)}${ranking('Systems', s.systems, s.total)}</div>`
       : html`<div class="empty"><h2>No visits in this period</h2><p>Scan the code with your phone and refresh this page. You should see one scan.</p><a class="button line" href="/links/${l.id}/style">Get the code</a></div>`}
-    <section class="section" style="margin-top:2.5rem"><div><h2>Destination</h2><p>${l.checked_at ? `Checked ${date(l.checked_at)}` : 'Not checked yet'}</p></div><div>
+    ${l.page ? '' : html`<section class="section" style="margin-top:2.5rem"><div><h2>Destination</h2><p>${l.checked_at ? `Checked ${date(l.checked_at)}` : 'Not checked yet'}</p></div><div>
       ${l.has_preview ? html`<p><img src="/links/${l.id}/preview" alt="Picture from the destination page" style="max-height:11rem;border:1px solid var(--line);border-radius:6px"></p>` : ''}
       <p>${l.page_title ? html`<strong>${l.page_title}</strong><br>` : ''}${l.health_note || 'We will open the page and tell you if it works.'}</p>
-      <form method="post" action="/links/${l.id}/check"><button class="button line small">Check now</button></form></div></section>`,
+      <form method="post" action="/links/${l.id}/check"><button class="button line small">Check now</button></form></div></section>`}`,
   })
 }
 
@@ -135,24 +143,59 @@ export function stylePage(c: Ctx, l: Link, svg: string) {
 
 export function settingsPage(c: Ctx, l: Link, error = '') {
   const user = c.get('user')!, L = limitsFor(user), doms = all('SELECT id, host FROM domains WHERE user_id = ? AND verified_at IS NOT NULL', user.id)
+  const extra = isExtra(user, l.id)
   const lock = L.controls ? '' : html` <a class="lock" href="/pricing">Upgrade</a>`
   return page(c, {
     title: `Settings: ${name(l)}`, nav: 'links', status: error ? 422 : 200, body: html`${linkHead(c, l, 'settings', error ? html`<div class="note bad" role="alert"><p>${error}</p></div>` : '')}
     <form method="post">
       <section class="section"><div><h2>Where it goes</h2><p>Codes you have already printed follow this straight away.</p></div><div>
-        ${field('Web address', 'url', l.url, { required: true, attrs: 'inputmode="url" autocapitalize="off" spellcheck="false"' })}${checkbox('Pause this link', 'paused', l.paused, 'Visitors see a short "not available" page until you turn it back on.')}</div></section>
+        ${extra ? html`<div class="note"><p>You have more links than your plan includes. This one keeps working, but you need to <a href="/pricing">upgrade</a> to change where it goes.</p></div>` : ''}${l.page ? html`<p>This link opens a page of links. <a href="/links/${l.id}/page">Change the page</a></p>` : field('Web address', 'url', l.url, { required: true, attrs: `inputmode="url" autocapitalize="off" spellcheck="false" ${extra ? 'readonly' : ''}` })}${checkbox('Pause this link', 'paused', l.paused, 'Visitors see a short "not available" page until you turn it back on.')}</div></section>
       <section class="section"><div><h2>Name</h2><p>The short code inside the QR never changes, so renaming does not affect anything printed as a code. People using the old name in words will no longer get through.</p></div><div>
         ${field('Link name', 'slug', l.slug, { required: true, attrs: 'autocapitalize="off" spellcheck="false"' })}${field('Title, only you see this', 'title', l.title)}${field('Tags', 'tags', l.tags.replaceAll(',', ', '), { hint: 'Separate with commas' })}
         ${doms.length ? select('Web address to use', 'domain_id', String(l.domain_id ?? ''), [['', new URL(c.get('base')).host], ...doms.map((d): [string, string] => [String(d.id), d.host])], 'Changing this changes the code. Reprint it if you want the new address on it. The old one keeps working.') : ''}</div></section>
       <section class="section"><div><h2>Limits${lock}</h2><p>Stop the link on a date, or ask visitors for a password.</p></div><div>
         <div class="field"><label for="f-exp">Stop working after</label><input id="f-exp" type="datetime-local" name="expires_at" data-utc="${l.expires_at ?? ''}" ${L.controls || l.expires_at ? '' : 'disabled'}></div>
-        ${field('Then send people to', 'expired_url', l.expired_url, { hint: 'Leave blank to show a short message', attrs: L.controls || l.expired_url ? '' : 'disabled' })}
+        ${field('Then send people to', 'expired_url', l.expired_url, { hint: 'Leave blank to show a short message', attrs: extra ? 'readonly' : L.controls || l.expired_url ? '' : 'disabled' })}
         ${field(l.password_hash ? 'Change the password' : 'Password', 'password', '', { hint: l.password_hash ? 'Leave blank to keep the current one' : '', attrs: `autocomplete="new-password" ${L.controls ? '' : 'disabled'}` })}${l.password_hash ? checkbox('Remove the password', 'clear_password', false) : ''}</div></section>
-      <section class="section"><div><h2>Campaign labels</h2><p>Added to the address so Google Analytics and similar tools know where the visit came from.</p></div><div class="row">${UTM_FIELDS.map((k) => field(k[0].toUpperCase() + k.slice(1), 'utm_' + k, l.utm[k] ?? '', { placeholder: { source: 'window-sticker', medium: 'qr', campaign: 'summer' }[k] }))}</div></section>
+      ${rulesSection(user, l, extra)}
+      ${l.page ? '' : html`<section class="section"><div><h2>Campaign labels</h2><p>Added to the address so Google Analytics and similar tools know where the visit came from.</p></div><div class="row">${UTM_FIELDS.map((k) => field(k[0].toUpperCase() + k.slice(1), 'utm_' + k, l.utm[k] ?? '', { placeholder: { source: 'window-sticker', medium: 'qr', campaign: 'summer' }[k] }))}</div></section>`}
       <section class="section"><div><h2>Product number</h2><p>For packaging. <a href="/guides/product-codes">Do I need this?</a></p></div><div>${field('GTIN', 'gtin', l.gtin, { hint: 'The number under the barcode, 8 to 14 digits', attrs: 'inputmode="numeric"' })}</div></section>
       <button class="button">Save settings</button></form>
     <section class="section" style="margin-top:2.5rem"><div><h2>Delete</h2></div><div><p>Every printed copy of this code will stop working, and its results will be erased. If you only want to stop it for now, pause it.</p>
       <form method="post" action="/links/${l.id}/delete" data-sure="Delete ${name(l)}? Printed codes will stop working and this cannot be undone."><button class="button bad">Delete link</button></form></div></section>`,
+  })
+}
+
+/** datetime-local fields are filled in and sent in the visitor's own time zone by app.js. */
+const time = (label: string, name: string, iso: string, off: string) => html`<div class="field"><label for="f-${name}">${label}</label><input id="f-${name}" type="datetime-local" name="${name}" data-utc="${iso}" ${off}></div>`
+function rulesSection(user: User, l: Link, extra: boolean) {
+  const allowed = limitsFor(user).routing, blank: Rule = { device: '', country: '', from: '', to: '', url: '' }
+  const rows = allowed && !extra && l.rules.length < MAX_RULES ? [...l.rules, blank] : l.rules
+  return html`<section class="section" id="rules"><div><h2>Exceptions${allowed ? '' : html` <a class="lock" href="/pricing">Upgrade</a>`}</h2><p>Send some people somewhere else, by phone, country or date. The first one that fits is used. Everyone else goes to the usual place.</p></div><div>
+    ${rows.length ? rows.map((r, i) => html`<fieldset class="rule" ${extra ? 'disabled' : ''}><legend class="sr">Exception ${i + 1}</legend><div class="row">
+      ${select('Phone or computer', `rule_device_${i}`, r.device, [['', 'Any'], ...Object.entries(DEVICES)])}${select('Country', `rule_country_${i}`, r.country, [['', 'Any'], ...COUNTRIES])}
+      ${time('From', `rule_from_${i}`, r.from, '')}${time('Until', `rule_to_${i}`, r.to, '')}</div>
+      ${field('Send them to', `rule_url_${i}`, r.url, { attrs: 'inputmode="url" autocapitalize="off" spellcheck="false"', placeholder: r.url ? '' : 'apps.apple.com/your-app' })}
+      ${r.url ? checkbox('Remove this exception', `rule_gone_${i}`, false) : ''}</fieldset>`) : html`<p class="hint">Such as the App Store for iPhones, or a Christmas menu in December.</p>`}
+    ${allowed && l.rules.length ? html`<p class="hint">Save to add another. To change the order, remove one and add it again.</p>` : ''}</div></section>`
+}
+
+export function newPage(c: Ctx, v: { title?: string; slug?: string } = {}, error = '') {
+  return page(c, { title: 'Make a page of links', nav: 'links', status: error ? 422 : 200, body: html`<div class="narrow"><p class="crumb"><a href="/links">All links</a></p><h1>Make a page of links</h1><p>One code opens a page with your menu, bookings, map and social links. You can change it whenever you like.</p>
+    ${error ? html`<div class="note bad" role="alert"><p>${error}</p></div>` : ''}<form method="post">${field('Heading', 'title', v.title, { required: true, placeholder: 'The Corner Cafe', attrs: 'maxlength="80"' })}${field('Link name', 'slug', v.slug, { hint: 'Leave blank for three random words', attrs: 'autocapitalize="off" spellcheck="false"' })}<button class="button">Make page</button></form></div>` })
+}
+
+export function pageEditor(c: Ctx, l: Link, error = '') {
+  const user = c.get('user')!, p = l.page!, extra = isExtra(user, l.id), rows = [...p.items, ...Array.from({ length: Math.min(3, Math.max(0, MAX_ITEMS - p.items.length)) }, () => ({ id: '', label: '', url: '' }))]
+  return page(c, {
+    title: `Page: ${name(l)}`, nav: 'links', status: error ? 422 : 200, body: html`${linkHead(c, l, 'page', error ? html`<div class="note bad" role="alert"><p>${error}</p></div>` : '')}
+    ${extra ? html`<div class="note"><p>You have more links than your plan includes. This page keeps working, but you need to <a href="/pricing">upgrade</a> to change it.</p></div>` : ''}
+    <div class="studio"><form method="post"><fieldset ${extra ? 'disabled' : ''}><button class="sr" tabindex="-1" aria-hidden="true">Save page</button>
+      ${field('Heading', 'title', p.title, { required: true, attrs: 'maxlength="80"' })}<div class="field"><label for="f-text">A few words</label><textarea id="f-text" name="text" maxlength="300" style="min-height:4.5rem">${p.text}</textarea></div>
+      <h2>Links</h2><p class="hint">For a phone number use tel:+441234567890, and for email mailto:you@example.com. Clear both boxes to remove a link.</p>
+      ${rows.map((r, i) => html`<div class="item"><input type="hidden" name="id_${i}" value="${r.id}">${field('Words on the button', `label_${i}`, r.label, { attrs: 'maxlength="80"', placeholder: i ? '' : 'See the menu' })}${field('Where it goes', `url_${i}`, r.url, { attrs: 'autocapitalize="off" spellcheck="false"', placeholder: i ? '' : 'yourshop.co.uk/menu' })}${i && r.id ? html`<button class="copy" name="up" value="${i}" aria-label="Move ${r.label} up">Move up</button>` : html`<span></span>`}</div>`)}
+      <button class="button">Save page</button></fieldset></form>
+    <div class="preview"><div class="canvas">${linkPageBody(c, l, false)}</div><p class="hint" style="margin-top:.8rem">This is the saved page. Its buttons use the colour and logo from <a href="/links/${l.id}/style">Style and download</a>.</p><p><a href="${linkBase(l, c.get('base'))}/${l.slug}" target="_blank" rel="noopener">Open the page</a></p></div></div>`,
   })
 }
 
@@ -193,9 +236,22 @@ export function bulkPage(c: Ctx, result?: { made: Link[]; problems: string[] }) 
   })
 }
 
-export function accountPage(c: Ctx, newKey = '') {
-  const user = c.get('user')!, p = planById(user.plan_id)!, L = p.limits, a = allowance(user, 'links')
+function teamSection(user: User, seats: number | null, sent?: { link: string; email: string; sent: boolean }) {
+  const people = membersOf(user), waiting = invitesOf(user), used = 1 + people.length + waiting.length, roles = Object.entries(ROLES)
+  return html`<section class="section" id="team"><div><h2>Team</h2><p>People you invite log in as themselves and work on your links. They cannot see your payments, password or API keys.</p></div><div>
+    ${sent ? html`<div class="note ${sent.sent ? '' : 'warn'}"><p>${sent.sent ? `We emailed an invitation to ${sent.email}. You can also send them this link yourself:` : `We could not email ${sent.email}, so send them this link yourself:`}</p><code class="keybox">${sent.link}</code><p style="margin-top:.7rem"><button class="button small" type="button" data-copy="${sent.link}">Copy link</button></p></div>` : ''}
+    ${people.length || waiting.length ? html`<div class="scroll"><table>${people.map((m) => html`<tr><td class="break">${m.name || m.email}<span class="hint">${m.name ? m.email + '. ' : ''}${m.active ? '' : 'Locked out, because your plan has no place left.'}</span></td>
+      <td><form method="post" action="/account/team/members/${m.id}"><label class="sr" for="role${m.id}">What ${m.email} can do</label><select id="role${m.id}" name="role" data-go style="margin:0">${roles.map(([v, l]) => html`<option value="${v}" ${v === m.role ? 'selected' : ''}>${l}</option>`)}</select><noscript><button class="copy">Save</button></noscript></form></td>
+      <td class="r"><form method="post" action="/account/team/members/${m.id}" data-sure="Remove ${m.email}? They will lose access straight away."><input type="hidden" name="action" value="remove"><button class="copy">Remove</button></form></td></tr>`)}
+      ${waiting.map((i) => html`<tr><td class="break">${i.email}<span class="hint">Invited. The link works until ${date(i.expires_at)}.</span></td><td>${ROLES[i.role]}</td><td class="r"><form method="post" action="/account/team/invites/${i.id}/delete"><button class="copy">Cancel</button></form></td></tr>`)}</table></div>` : ''}
+    ${seats == null || used < seats ? html`<form method="post" action="/account/team" style="margin-top:1rem"><div class="row">${field('Email of the person to invite', 'email', '', { type: 'email', required: true })}${select('What they can do', 'role', 'editor', roles)}</div><button class="button line">Invite</button>${seats == null ? '' : html`<p class="hint" style="margin-top:.7rem">${num(used)} of ${plural(seats, 'place')} used, counting you.</p>`}</form>`
+      : html`<p>${seats > 1 ? `All ${seats} places are used, counting you.` : 'Inviting other people comes with a bigger plan.'} <a href="/pricing">See plans</a></p>`}</div></section>`
+}
+
+export function accountPage(c: Ctx, newKey = '', invited?: { link: string; email: string; sent: boolean }) {
+  const user = c.get('user')!, p = planById(user.plan_id)!, L = limitsFor(user), a = allowance(user, 'links'), t = totalAllowance(user)
   const pays = all('SELECT * FROM payments WHERE user_id = ? ORDER BY at DESC LIMIT 24', user.id), keys = all('SELECT * FROM api_keys WHERE user_id = ? ORDER BY id DESC', user.id), themes = all('SELECT count(*) AS n FROM themes WHERE user_id = ?', user.id)[0].n
+  const teams = teamsOf(user.id), pagesMade = all('SELECT count(*) AS n FROM links WHERE user_id = ? AND page IS NOT NULL', user.id)[0].n
   const row = (label: string, n: number, cap: number | null) => html`<tr><td>${label}</td><td class="r">${cap == null ? `${num(n)}, no limit` : `${num(n)} of ${num(cap)}`}</td></tr>`
   return page(c, {
     title: 'Account', nav: 'account', body: html`<h1>Account</h1>
@@ -203,10 +259,13 @@ export function accountPage(c: Ctx, newKey = '') {
     <section class="section"><div><h2>Plan</h2></div><div><p><strong>${p.name}</strong>${user.sub_amount ? `, ${money(user.sub_amount)} a ${user.sub_interval}` : user.plan_source === 'manual' ? ', set up for you by the site owner' : ''}.
       ${user.sub_ends ? (user.sub_cancelling ? `Ends on ${date(user.sub_ends)}. Your links keep working after that.` : `Renews on ${date(user.sub_ends)}.`) : ''}</p>
       ${user.sub_status === 'past_due' ? html`<div class="note bad"><p>Your last payment did not go through. Update your card to keep your plan.</p></div>` : ''}
-      <table><tr><th>This month</th><th class="r">Used</th></tr>${row(COUNT_LABELS.links, a.used, a.limit)}${row(COUNT_LABELS.custom_names, used(user.id, 'custom_names'), L.custom_names)}${row(COUNT_LABELS.themes, themes, L.themes)}</table>
-      ${user.bonus_links ? html`<p class="hint">Includes ${plural(user.bonus_links, 'bonus link')} a month.</p>` : ''}
+      <table><tr><th>This month</th><th class="r">Used</th></tr>${t.limit == null ? '' : row(COUNT_LABELS.total_links, t.used, t.limit)}${row(COUNT_LABELS.links, a.used, a.limit)}${row(COUNT_LABELS.custom_names, used(user.id, 'custom_names'), L.custom_names)}${row(COUNT_LABELS.pages, pagesMade, L.pages)}${row(COUNT_LABELS.themes, themes, L.themes)}</table>
+      ${user.bonus_links ? html`<p class="hint">Includes ${plural(user.bonus_links, 'bonus link')}.</p>` : ''}
       <div class="actions" style="margin-top:1.2rem"><a class="button" href="/pricing">${p.price_month ? 'Change plan' : 'Upgrade'}</a>${user.stripe_customer && billingReady() ? html`<form method="post" action="/billing/portal"><button class="button line">Card, invoices${hasLivePlan(user) ? ' and cancelling' : ''}</button></form>` : ''}</div>
       ${pays.length ? html`<details style="margin-top:1.5rem"><summary>Payments</summary><table>${pays.map((x) => html`<tr><td>${date(x.at)}</td><td class="r">${money(x.amount, x.currency)}</td></tr>`)}</table></details>` : ''}</div></section>
+    ${teamSection(user, L.seats, invited)}
+    ${teams.length ? html`<section class="section"><div><h2>Accounts you work in</h2></div><div><table>${teams.map((t) => html`<tr><td class="break">${t.account.name || t.account.email}<span class="hint">${ROLES[t.role]}</span></td><td class="r"><div class="actions" style="justify-content:flex-end"><form method="post" action="/account/team/switch"><input type="hidden" name="account" value="${t.account.id}"><button class="button line small">Open</button></form>
+      <form method="post" action="/account/team/leave" data-sure="Leave this account? You will need a new invitation to come back."><input type="hidden" name="account" value="${t.account.id}"><button class="copy">Leave</button></form></div></td></tr>`)}</table></div></section>` : ''}
     <section class="section"><div><h2>Your details</h2></div><form method="post" action="/account">${field('Name', 'name', user.name, { attrs: 'autocomplete="name"' })}${field('Email', 'email', user.email, { type: 'email', required: true, hint: mailReady() && !user.verified_at ? 'Not confirmed yet' : '' })}
       ${L.monitoring ? checkbox('Email me when a destination breaks', 'alerts', user.alerts) : ''}<button class="button line">Save details</button></form></section>
     <section class="section"><div><h2>Password</h2><p>Changing it logs you out everywhere else.</p></div><form method="post" action="/account/password">${user.password_hash ? field('Current password', 'current', '', { type: 'password', required: true, attrs: 'autocomplete="current-password"' }) : ''}

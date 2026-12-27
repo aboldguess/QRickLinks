@@ -1,6 +1,7 @@
 import { all, get, isUniqueError, now, run, tx } from '../db.ts'
 import { hashPassword, type User } from './auth.ts'
-import { limitsFor, LimitError, requireFlag, spend } from './plans.ts'
+import { isExtra, limitsFor, LimitError, requireFlag, spend, spendPage } from './plans.ts'
+import { cleanPage, cleanRules, matchRule, type LinkPage, type Rule, type Visitor } from './pages.ts'
 import { setting } from './settings.ts'
 import { shortCode, wordSlug } from './words.ts'
 import { DEFAULT_DESIGN, EYES, PATTERNS } from '../../public/qr-render.js'
@@ -9,7 +10,7 @@ export interface Design { format: string; fg: string; bg: string; pattern: strin
 export interface Link {
   id: number; user_id: number; slug: string; code: string; url: string; title: string; tags: string; domain_id: number | null; paused: number; blocked_reason: string | null
   expires_at: string | null; expired_url: string; password_hash: string | null; utm: Record<string, string>; gtin: string; design: Design; scans: number; clicks: number
-  health: string; health_note: string; checked_at: string | null; page_title: string; has_preview: number; created_at: string; host: string | null
+  health: string; health_note: string; checked_at: string | null; page_title: string; has_preview: number; created_at: string; host: string | null; page: LinkPage | null; rules: Rule[]
 }
 export class InputError extends Error {}
 
@@ -28,9 +29,9 @@ export const UTM_FIELDS = ['source', 'medium', 'campaign', 'term', 'content']
 const RESERVED = new Set('api assets admin app login logout signup setup forgot reset verify google account settings links pricing guides terms privacy report stripe internal healthz robots.txt sitemap.xml favicon.ico favicon.svg domains styles keys billing bulk make help about contact static public qr .well-known'.split(' '))
 
 const COLS = `l.id, l.user_id, l.slug, l.code, l.url, l.title, l.tags, l.domain_id, l.paused, l.blocked_reason, l.expires_at, l.expired_url, l.password_hash, l.utm, l.gtin, l.design,
-  l.scans, l.clicks, l.health, l.health_note, l.checked_at, l.page_title, l.preview IS NOT NULL AS has_preview, l.created_at, d.host`
+  l.scans, l.clicks, l.health, l.health_note, l.checked_at, l.page_title, l.preview IS NOT NULL AS has_preview, l.created_at, l.page, l.rules, d.host`
 const FROM = `FROM links l LEFT JOIN domains d ON d.id = l.domain_id AND d.verified_at IS NOT NULL`
-const hydrate = (r: any): Link => ({ ...r, utm: JSON.parse(r.utm), design: { ...DEFAULT_DESIGN, ...JSON.parse(r.design) } })
+const hydrate = (r: any): Link => ({ ...r, utm: JSON.parse(r.utm), page: r.page ? JSON.parse(r.page) : null, rules: JSON.parse(r.rules), design: { ...DEFAULT_DESIGN, ...JSON.parse(r.design) } })
 
 export const linkById = (id: number) => { const r = get(`SELECT ${COLS} ${FROM} WHERE l.id = ?`, id); return r && hydrate(r) }
 export const ownLink = (user: User, id: number) => { const l = linkById(id); return l?.user_id === user.id ? l : undefined }
@@ -118,12 +119,22 @@ export const cleanTags = (v: unknown) => [...new Set(clip(v, 200).toLowerCase().
 
 export interface LinkInput {
   url?: string; slug?: string; title?: string; tags?: string; domain_id?: number | null; paused?: boolean; expires_at?: string | null; expired_url?: string
-  password?: string | null; utm?: Record<string, string>; gtin?: string; design?: Partial<Design>
+  password?: string | null; utm?: Record<string, string>; gtin?: string; design?: Partial<Design>; page?: Partial<LinkPage>; rules?: Partial<Rule>[]
 }
 
 async function prepare(user: User, input: LinkInput, before: Link | undefined, hosts: string[]) {
   const out: Record<string, string | number | null> = {}
-  if (input.url !== undefined || !before) out.url = cleanUrl(input.url ?? '', hosts)
+  const isPage = before ? Boolean(before.page) : input.page !== undefined
+  if (isPage && input.url) throw new InputError('A page of links has no address of its own to send people to. Change the links on the page instead.')
+  if (!isPage && before && input.page !== undefined) throw new InputError('This link sends people to one address, so it cannot hold a page.')
+  if (isPage) { if (!before) out.url = '' } else if (input.url !== undefined || !before) out.url = cleanUrl(input.url ?? '', hosts)
+  if (input.page !== undefined) out.page = JSON.stringify(cleanPage(input.page, hosts))
+  if (input.rules !== undefined) {
+    const rules = cleanRules(input.rules, hosts), old = new Set((before?.rules ?? []).map((r) => JSON.stringify(r)))
+    // Taking rules away is always allowed. Adding or changing them depends on the plan.
+    if (rules.some((r) => !old.has(JSON.stringify(r)))) requireFlag(user, 'routing')
+    out.rules = JSON.stringify(rules)
+  }
   if (input.title !== undefined) out.title = clip(input.title, 120)
   if (input.tags !== undefined) out.tags = cleanTags(input.tags)
   if (input.paused !== undefined) out.paused = input.paused ? 1 : 0
@@ -159,6 +170,7 @@ export async function createLink(user: User, input: LinkInput, hosts: string[] =
     const slug = input.slug?.trim() ? cleanSlug(input.slug) : undefined
     spend(user, 'links')
     if (slug) spend(user, 'custom_names')
+    if (values.page) spendPage(user)
     for (let tries = 0; ; tries++) {
       const row: Record<string, string | number | null> = { ...values, user_id: user.id, slug: slug ?? wordSlug(), code: shortCode(), created_at: now() }
       if (get('SELECT 1 FROM links WHERE slug = ? OR code = ?', row.code, row.slug)) continue
@@ -171,6 +183,8 @@ export async function createLink(user: User, input: LinkInput, hosts: string[] =
 
 export async function updateLink(user: User, link: Link, input: LinkInput, hosts: string[] = []) {
   const values = await prepare(user, input, link, hosts)
+  const moved = (['url', 'expired_url'] as const).some((k) => values[k] !== undefined && values[k] !== link[k]) || (values.page !== undefined && values.page !== JSON.stringify(link.page)) || (values.rules !== undefined && values.rules !== JSON.stringify(link.rules))
+  if (moved && isExtra(user, link.id)) throw new LimitError('This link is over the number your plan includes, so where it goes cannot be changed. It keeps working as it is. Upgrade to change it, or delete an older link you do not need.')
   tx(() => {
     if (input.slug !== undefined && input.slug.trim().toLowerCase() !== link.slug.toLowerCase()) { values.slug = cleanSlug(input.slug, link.id); spend(user, 'custom_names') }
     if (values.url && values.url !== link.url) Object.assign(values, { health: 'unknown', health_note: '', checked_at: null, page_title: '', preview: null, preview_mime: null })
@@ -182,10 +196,12 @@ export async function updateLink(user: User, link: Link, input: LinkInput, hosts
 
 export const deleteLink = (link: Link) => run('DELETE FROM links WHERE id = ?', link.id)
 
-export function destination(link: Link) {
+/** Where to send someone. Blank means the link holds a page and no rule sends this visitor elsewhere. */
+export function destination(link: Link, visitor?: () => Visitor) {
+  const url = (visitor && link.rules.length ? matchRule(link.rules, visitor())?.url : undefined) ?? link.url
   const entries = Object.entries(link.utm)
-  if (!entries.length) return link.url
-  const u = new URL(link.url)
+  if (!entries.length || !url) return url
+  const u = new URL(url)
   for (const [k, v] of entries) u.searchParams.set('utm_' + k, v)
   return u.href
 }

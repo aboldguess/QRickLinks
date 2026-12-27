@@ -30,6 +30,8 @@ r.post('/admin/users/:id', async (c) => {
     run('UPDATE users SET plan_id = ?, plan_source = ? WHERE id = ?', p.id, p.id === freePlan().id ? 'free' : 'manual', u.id); flash(c, `${u.email} is now on ${p.name}.`)
   } else if (action === 'bonus') {
     run('UPDATE users SET bonus_links = ? WHERE id = ?', Math.min(100000, Math.max(0, Math.trunc(Number(f.text('bonus'))) || 0)), u.id); flash(c, 'Bonus links saved.')
+  } else if (action === 'terms') {
+    run('UPDATE users SET kept_terms = NULL WHERE id = ?', u.id); flash(c, `${u.email} now has the current limits of their plan.`)
   } else if (action === 'password') {
     const temp = randomToken(9); run('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?', await hashPassword(temp), u.id); if (!me) endAllSessions(u.id)
     flash(c, `Temporary password for ${u.email}: ${temp}  Send it to them safely. It is only shown once.`, 'warn')
@@ -66,6 +68,7 @@ r.post('/admin/plans/:id', async (c) => {
   const limits: Record<string, unknown> = {}
   for (const k of Object.keys(COUNT_LABELS)) { const t = f.text(k).trim(), n = Math.trunc(Number(t)); if (t && (!Number.isFinite(n) || n < 0)) throw new InputError('Limits should be whole numbers.'); limits[k] = t ? n : null }
   limits.stats_days = Math.min(730, Math.max(1, Number(limits.stats_days) || 30))
+  if (limits.seats === 0) limits.seats = 1
   for (const k of Object.keys(FLAG_LABELS)) limits[k] = f.on(k)
   const om = minor(f.text('offer_month'), null), oy = minor(f.text('offer_year'), null)
   if (f.on('offer_on') && ((!om && !oy) || om === 0 || oy === 0)) throw new InputError('Give the offer a price above zero, or turn it off.')

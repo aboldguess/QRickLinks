@@ -4,7 +4,7 @@ import { get, inFuture, now, run, tx } from '../db.ts'
 
 export interface User {
   id: number; email: string; name: string; password_hash: string | null; google_id: string | null; is_admin: number; verified_at: string | null
-  must_change_password: number; suspended_at: string | null; plan_id: number; plan_source: string; bonus_links: number
+  must_change_password: number; suspended_at: string | null; plan_id: number; plan_source: string; bonus_links: number; kept_terms: string | null
   stripe_customer: string | null; stripe_subscription: string | null; sub_status: string | null; sub_interval: string | null; sub_amount: number | null
   sub_ends: string | null; sub_cancelling: number; alerts: number; created_at: string
 }

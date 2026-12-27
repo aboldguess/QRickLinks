@@ -13,6 +13,7 @@ import { get } from './db.ts'
 import { sessionUser } from './lib/auth.ts'
 import { InputError } from './lib/links.ts'
 import { LimitError } from './lib/plans.ts'
+import { sessionTeam } from './lib/team.ts'
 import { oldHosts, setting } from './lib/settings.ts'
 import net from 'node:net'
 import { isCloudflare, isLan } from './lib/web.ts'
@@ -88,7 +89,8 @@ export function createApp(config: Pick<Config, 'access' | 'trustProxy'>) {
 
   app.use(async (c, next) => {
     const token = getCookie(c, 'session')
-    c.set('user', token ? sessionUser(token) : undefined)
+    const who = token ? sessionUser(token) : undefined
+    c.set('user', who); c.set('me', who); c.set('team', who && sessionTeam(token!, who.id))
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !c.req.path.startsWith('/api/') && c.req.path !== '/stripe/webhook') {
       // Forms must come from our own pages. Browsers send at least one of these headers on every form.
       const site = c.req.header('sec-fetch-site'), origin = c.req.header('origin')
@@ -96,7 +98,7 @@ export function createApp(config: Pick<Config, 'access' | 'trustProxy'>) {
       if (!site && origin) { try { same = new URL(origin).host === c.req.header('host') } catch { /* stays false */ } }
       if (!same) return c.text('This form was sent from another website, so it was refused.', 403)
     }
-    const must = c.get('user')?.must_change_password
+    const must = c.get('me')?.must_change_password
     if (must && !/^\/(account|logout)/.test(c.req.path) && c.req.method === 'GET' && /^\/(links|admin|styles|domains|bulk|billing)/.test(c.req.path)) { flash(c, 'Choose your own password to continue.', 'warn'); return c.redirect('/account') }
     await next()
   })

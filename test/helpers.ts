@@ -1,3 +1,4 @@
+import type { DatabaseSync } from 'node:sqlite'
 import { createApp } from '../src/app.ts'
 import { get, openDb, run } from '../src/db.ts'
 import { resetLimits } from '../src/lib/auth.ts'
@@ -45,3 +46,6 @@ export async function member(email = 'cafe@shop.test', plan = 'Free') {
   return b
 }
 export const newest = () => get('SELECT * FROM links ORDER BY id DESC LIMIT 1')!
+/** Takes a database back to how it was before the December 2026 plans, so that upgrading it can be tested. */
+export const undoNewer = (db: DatabaseSync) => db.exec(`ALTER TABLE users DROP COLUMN kept_terms; ALTER TABLE links DROP COLUMN page; ALTER TABLE links DROP COLUMN rules; ALTER TABLE sessions DROP COLUMN account_id;
+  DROP TABLE taps; DROP TABLE members; DROP TABLE invites; UPDATE plans SET limits = json_remove(limits, '$.total_links', '$.pages', '$.seats', '$.routing', '$.unbranded')`)
