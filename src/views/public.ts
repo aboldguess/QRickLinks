@@ -131,8 +131,10 @@ export function legalPage(c: Ctx, which: 'terms' | 'privacy') {
 export function linkPageBody(c: Ctx, l: Link, live = true) {
   const p = l.page!, logo = logoUri(l.design.logoId), site = setting('site_name'), owner = userById(l.user_id)
   const href = (i: { id: string; url: string }) => (live && !l.password_hash && /^http/.test(i.url) ? `/${l.code}/go/${i.id}` : i.url)
+  // A phone number or email has to open directly, so the browser reports the press on the side.
+  const ping = (i: { id: string; url: string }) => (live && !l.password_hash && !/^http/.test(i.url) ? html`ping="/${l.code}/go/${i.id}"` : '')
   return html`<div class="linkpage" style="--item:${l.design.fg};--on-item:${readable(l.design.fg)}">${logo ? html`<img src="${logo}" alt="">` : ''}<h1>${p.title}</h1>${p.text ? html`<p>${p.text}</p>` : ''}
-    ${p.items.length ? html`<ul>${p.items.map((i) => html`<li><a href="${href(i)}" rel="noopener">${i.label}</a></li>`)}</ul>` : html`<p>Nothing here yet.</p>`}
+    ${p.items.length ? html`<ul>${p.items.map((i) => html`<li><a href="${href(i)}" ${ping(i)} rel="noopener">${i.label}</a></li>`)}</ul>` : html`<p>Nothing here yet.</p>`}
     <p class="made">${owner && limitsFor(owner).unbranded ? '' : html`Made with <a href="${c.get('base')}">${site}</a>. `}<a href="${c.get('base')}/report?link=${encodeURIComponent(`${c.get('base')}/${l.slug}`)}">Report this page</a></p></div>`
 }
 export const linkPage = (c: Ctx, l: Link) => page(c, { title: l.page!.title, plain: true, bare: true, description: l.page!.text || l.page!.title, body: linkPageBody(c, l) })

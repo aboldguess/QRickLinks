@@ -21,6 +21,7 @@ test('a page holds several links, counts presses and keeps to the plan', async (
   assert.equal(newest().scans, 1)
   assert.equal(loc(await v.go(`/${l.slug}/go/${items[0].id}`)), items[0].url); assert.equal((await v.go(`/${l.slug}/go/nope`)).status, 404)
   await v.go(`/${l.slug}/go/${items[0].id}`, as('Googlebot')); assert.equal(get('SELECT sum(n) AS n FROM taps')!.n, 1)
+  assert.match(text, new RegExp(`href="tel:\\+441234567890" ping="/${l.code}/go/${items[1].id}"`)); assert.equal((await v.post(`/${l.code}/go/${items[1].id}`)).status, 204); assert.equal(get('SELECT sum(n) AS n FROM taps')!.n, 2)
   assert.match(await b.text(`/links/${l.id}`), /Links pressed/)
   for (const bad of ['javascript:alert(1)', 'tel:javascript', 'mailto:a@b.cc?bcc=x@y.zz', 'data:text/html,x']) await b.post(`/links/${l.id}/page`, { title: 'X', label_0: 'Bad', url_0: bad })
   assert.equal(JSON.parse(newest().page).items.length, 2)

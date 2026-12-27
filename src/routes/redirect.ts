@@ -59,13 +59,13 @@ export function redirectRoutes(host?: string) {
     })
   }
   // A link on a page. It comes through here so that it can be counted.
-  r.get('/:key/go/:item', (c) => {
+  r.on(['GET', 'POST'], '/:key/go/:item', (c) => {
     const h = find(c), item = h?.link.page?.items.find((i) => i.id === c.req.param('item')); if (!h || !item) return notFound(c)
     const stopped = gate(c, h.link); if (stopped) return stopped
     if (h.link.password_hash) return c.redirect('/' + c.req.param('key'))
     if (c.req.method !== 'HEAD' && !isBot(c.req.header('user-agent') ?? '')) try { recordTap(h.link.id, item.id) } catch (e) { console.error('Could not count a press:', (e as Error).message) }
     c.header('Cache-Control', 'no-store'); c.header('Referrer-Policy', 'no-referrer-when-downgrade')
-    return c.redirect(item.url, 302)
+    return c.req.method === 'POST' ? c.body(null, 204) : c.redirect(item.url, 302)
   })
   return r
 }
