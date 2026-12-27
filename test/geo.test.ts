@@ -113,3 +113,12 @@ test('dots land in the right place', () => {
   const one = String(closeUp([{ name: 'Leeds', region: 'England', country: 'GB', lat: 53.8, lon: -1.5, n: 1 }])); assert.match(one, /left:50\.00%;top:50\.00%/); assert.match(one, /class="s1"/)
   assert.doesNotMatch(String(closeUp([{ name: '<b>', region: '', country: 'GB', lat: 53, lon: -1, n: 1 }])), /<b>/)
 })
+test('behind Cloudflare and another proxy, the visitor is found and not Cloudflare', async () => {
+  keys(); await updateCities(); const boss = await owner(), b = await member('pro@shop.test', 'Pro'); await b.post('/links', { url: 'https://192.0.2.1/' }); const l = newest()
+  const from = (fwd: string, cf: string) => ({ headers: { 'x-forwarded-for': fwd, 'cf-connecting-ip': cf } }), last = () => get('SELECT country, city FROM visits ORDER BY id DESC')!
+  await new Browser().go('/' + l.code, from('81.2.69.142, 172.68.1.1', '81.2.69.142')); assert.equal(last().city, 'London')
+  await new Browser().go('/' + l.code, from('2a06:98c0::1', '81.2.69.142')); assert.equal(last().city, 'London')
+  await new Browser().go('/' + l.code, from('8.8.8.8', '81.2.69.142')); assert.notEqual(last().city, 'London', 'anyone can send the header, so it needs Cloudflare in front')
+  const page = async (fwd: string, cf: string) => (await boss.go('/admin/map', from(fwd, cf))).text()
+  assert.match(await page('172.68.1.1', '81.2.69.142'), /in or near London.*81\.2\.69\.142/s); assert.match(await page('172.68.1.1', ''), /belongs to Cloudflare/); assert.match(await page('8.8.8.8', ''), /not its town/)
+})

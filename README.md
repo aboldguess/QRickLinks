@@ -115,7 +115,8 @@ Good to know:
 - **Accuracy:** it is a good guess, not a fact. Phones on mobile data often appear in a big city some way off, and some visits cannot be placed at all.
 - **Space:** allow about 100 MB of disk and 100 MB of extra memory. A Raspberry Pi 4 or 5 is fine. The file is in the `maxmind` folder inside your data folder.
 - **Firewall:** allow HTTPS out to `download.maxmind.com` and to addresses ending in `r2.cloudflarestorage.com`.
-- **Every visitor in one town, or in none:** a proxy on another machine is hiding their addresses. Start the app with `--trust-proxy`, but only if everything reaches it through that proxy.
+- **No dots:** Admin, Visitor map shows the address the server sees for you and whether MaxMind knows its town. For many phones and some home broadband it only knows the country. Cloudflare in front of another proxy is handled for you.
+- **Every visitor in one town, or in none:** a proxy on another machine may be hiding their addresses. Start the app with `--trust-proxy`, but only if everything reaches it through that proxy.
 - **Licence:** the database comes under [MaxMind's licence](https://www.maxmind.com/en/geolite/eula). It must not be used to find a particular person or home, and MaxMind has to be credited where the data is shown. The app shows the credit for you, so leave it in. If you charge for plans, read MaxMind's page on [showing its data to customers](https://support.maxmind.com/hc/en-us/articles/4408936690075).
 
 ## Move from the old version

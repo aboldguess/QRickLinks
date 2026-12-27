@@ -5,12 +5,12 @@ import { Hono } from 'hono'
 import { backupTo, get, isUniqueError, now, run } from '../db.ts'
 import { endAllSessions, hashPassword, randomToken, userById } from '../lib/auth.ts'
 import { InputError } from '../lib/links.ts'
-import { checkKeys, geoStatus, hasKeys, locate, MaxMindError, stopGeo, updateCities } from '../lib/geo.ts'
+import { checkKeys, geoStatus, hasKeys, locate, radiusOf, MaxMindError, stopGeo, updateCities } from '../lib/geo.ts'
 import { sendMail } from '../lib/mail.ts'
 import { COUNT_LABELS, FLAG_LABELS, freePlan, planById, plans } from '../lib/plans.ts'
 import { DEFAULTS, envValue, noteAddress, SECRET_KEYS, saveSetting, setting, type SettingKey } from '../lib/settings.ts'
 import { linksAdmin, mapAdmin, overview, plansPage, settingsAdmin, userPage, usersPage } from '../views/admin.ts'
-import { isPrivate } from '../lib/web.ts'
+import { isCloudflare, isPrivate } from '../lib/web.ts'
 import type { Ctx, Env } from '../views/layout.ts'
 import { publicAddress } from './account.ts'
 import { back, flash, form, needAdmin } from './helpers.ts'
@@ -84,7 +84,7 @@ r.post('/admin/plans/:id/delete', (c) => {
   run('DELETE FROM plans WHERE id = ?', p.id); flash(c, `${p.name} deleted.`); return c.redirect('/admin/plans')
 })
 
-const mapPage = (c: Ctx, typed = '', error = '') => mapAdmin(c, isPrivate(c.get('ip')) ? null : locate(c.get('ip')), typed, error)
+const mapPage = (c: Ctx, typed = '', error = '') => mapAdmin(c, isPrivate(c.get('ip')) ? null : { ...locate(c.get('ip')), ip: c.get('ip'), radius: radiusOf(c.get('ip')), proxy: isCloudflare(c.get('ip')) }, typed, error)
 r.get('/admin/map', (c) => mapPage(c))
 r.post('/admin/map', async (c) => {
   const f = await form(c), tidy = (k: string) => f.text(k).replace(/\s/g, '')

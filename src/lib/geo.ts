@@ -32,12 +32,15 @@ export function locate(ip: string): Place {
   try { r = cities?.get(plain(ip)) } catch { /* not an address */ }
   const country = r?.country?.iso_code || countryOf(ip), nowhere = { country, region: '', city: '', lat: null, lon: null }
   const city = r?.city?.names?.en, at = r?.location
-  // A very wide circle means MaxMind only knows the region, so naming a town would be a guess.
-  if (!city || at?.latitude == null || at.longitude == null || (at.accuracy_radius ?? 0) > 100) return nowhere
+  // Without a town, the point is only the middle of the country, so a dot there would mislead.
+  if (!city || at?.latitude == null || at.longitude == null) return nowhere
   // One decimal place is about 10 km: enough for a dot on a map, and never a street.
   const round = (n: number) => Math.round(n * 10) / 10
   return { country, region: r.subdivisions?.at(-1)?.names?.en ?? '', city, lat: round(at.latitude), lon: round(at.longitude) }
 }
+
+/** How far out MaxMind says it may be, in km. */
+export const radiusOf = (ip: string): number | undefined => { try { return cities?.get(plain(ip))?.location?.accuracy_radius } catch { return } }
 
 export const hasKeys = () => Boolean(setting('maxmind_account_id') && setting('maxmind_license_key'))
 export const citiesReady = () => Boolean(cities)
