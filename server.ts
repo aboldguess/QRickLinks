@@ -65,7 +65,7 @@ async function chores() {
   if (working) return
   working = true
   try {
-    run('DELETE FROM sessions WHERE expires_at < ?', now()); run('DELETE FROM tokens WHERE expires_at < ?', now()); purgeOldVisits()
+    run('DELETE FROM sessions WHERE expires_at < ?', now()); run('DELETE FROM tokens WHERE expires_at < ?', now()); run('DELETE FROM invites WHERE expires_at < ?', now()); purgeOldVisits()
     await syncOverdue(); await monitorLinks()
   } catch (e) { console.error('Background work failed:', e) } finally { working = false }
 }

@@ -1,7 +1,7 @@
 import { html, raw } from 'hono/html'
 import fs from 'node:fs'
 import type { CityRow, Stats } from '../lib/visits.ts'
-import { countryName } from '../lib/visits.ts'
+import { countryName } from '../lib/countries.ts'
 import { ATTRIBUTION } from '../lib/geo.ts'
 import { num, plural } from './layout.ts'
 

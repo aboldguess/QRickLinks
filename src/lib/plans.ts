@@ -2,8 +2,8 @@ import { all, get, run, now, tx } from '../db.ts'
 import type { User } from './auth.ts'
 
 export interface Limits {
-  total_links?: number | null; links: number | null; custom_names: number | null; stats_days: number; themes: number | null; domains: number | null
-  full_colour: boolean; logos: boolean; formats: boolean; controls: boolean; monitoring: boolean; cities: boolean; export: boolean; bulk: boolean; api: boolean
+  total_links?: number | null; links: number | null; custom_names: number | null; stats_days: number; themes: number | null; domains: number | null; pages: number | null; seats: number | null
+  routing: boolean; unbranded: boolean; full_colour: boolean; logos: boolean; formats: boolean; controls: boolean; monitoring: boolean; cities: boolean; export: boolean; bulk: boolean; api: boolean
 }
 export interface Plan {
   id: number; name: string; tagline: string; badge: string; price_month: number; price_year: number
@@ -13,11 +13,11 @@ export interface Plan {
 type Flag = { [K in keyof Limits]-?: Limits[K] extends boolean ? K : never }[keyof Limits]
 export type Metric = 'links' | 'custom_names'
 
-export const COUNT_LABELS: Record<'total_links' | 'links' | 'custom_names' | 'stats_days' | 'themes' | 'domains', string> = {
-  total_links: 'Links in total', links: 'New links each month', custom_names: 'Names you choose yourself, each month', stats_days: 'Days of scan history you can see', themes: 'Saved styles', domains: 'Your own web addresses',
+export const COUNT_LABELS: Record<'total_links' | 'links' | 'custom_names' | 'stats_days' | 'pages' | 'themes' | 'domains' | 'seats', string> = {
+  total_links: 'Links in total', links: 'New links each month', custom_names: 'Names you choose yourself, each month', stats_days: 'Days of scan history you can see', pages: 'Pages that hold several links', themes: 'Saved styles', domains: 'Your own web addresses', seats: 'People who can log in',
 }
 export const FLAG_LABELS: Record<Flag, string> = {
-  full_colour: 'Any colour', logos: 'Your logo in the code', formats: 'Product and industrial barcodes', controls: 'Expiry dates and passwords', monitoring: 'Email when a destination breaks',
+  routing: 'Different places by phone, country or date', unbranded: 'Link pages without our name', full_colour: 'Any colour', logos: 'Your logo in the code', formats: 'Product and industrial barcodes', controls: 'Expiry dates and passwords', monitoring: 'Email when a destination breaks',
   cities: 'Towns and cities on the map', export: 'Download results as a spreadsheet', bulk: 'Create links from a spreadsheet', api: 'API access',
 }
 
@@ -80,6 +80,13 @@ export function spend(user: User, metric: Metric) {
     }
     run('INSERT INTO usage (user_id, month, metric, count) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET count = count + 1', user.id, month(), metric)
   })
+}
+
+export function spendPage(user: User) {
+  const cap = limitsFor(user).pages
+  if (cap != null && get<{ n: number }>('SELECT count(*) AS n FROM links WHERE user_id = ? AND page IS NOT NULL', user.id)!.n >= cap) {
+    throw new LimitError(cap ? `Your plan includes ${cap} page${cap === 1 ? '' : 's'} of links, and you have used ${cap === 1 ? 'it' : 'them'}. Upgrade for more.` : 'Your plan does not include pages of links.')
+  }
 }
 
 export function requireFlag(user: User, flag: Flag) {

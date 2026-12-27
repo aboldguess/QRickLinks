@@ -13,6 +13,7 @@ import { internal, noteAddress, saveInternal, saveSetting, setting } from '../li
 import { accountPage } from '../views/app.ts'
 import { field, page, type Ctx, type Env } from '../views/layout.ts'
 import { message } from '../views/public.ts'
+import { accept, invite, peekInvite, ROLES, teamFor, workIn } from '../lib/team.ts'
 import { flash, form, localPath, login, needUser } from './helpers.ts'
 
 export const accountRoutes = new Hono<Env>()
@@ -60,11 +61,14 @@ const signupPage = (c: Ctx, next: string, error = '', email = '') => page(c, {
   <form method="post"><input type="hidden" name="next" value="${next}">${field('Email', 'email', email, { type: 'email', required: true, attrs: 'autocomplete="email"' })}${pw('Password')}<button class="button">Create account</button></form>${googleButton(next)}
   <p style="margin-top:1.4rem" class="quiet">By creating an account you agree to the <a href="/terms">terms</a>. Already have one? <a href="/login?next=${encodeURIComponent(next)}">Log in</a></p></div>`,
 })
+/** Signing up stays open to someone who follows an invitation, even when new accounts are closed. */
+const shut = (next: string) => setting('signups') === 'off' && !peekInvite(next.match(/^\/account\/join\/([\w-]+)$/)?.[1] ?? '')
 const closed = (c: Ctx) => message(c, 'New accounts are closed', 'The owner is not accepting new accounts at the moment.', 403)
-r.get('/signup', (c) => (c.get('user') ? c.redirect(localPath(c.req.query('next'))) : setting('signups') === 'off' ? closed(c) : signupPage(c, localPath(c.req.query('next')))))
+r.get('/signup', (c) => (c.get('user') ? c.redirect(localPath(c.req.query('next'))) : shut(localPath(c.req.query('next'))) ? closed(c) : signupPage(c, localPath(c.req.query('next')))))
 r.post('/signup', async (c) => {
-  if (setting('signups') === 'off') return closed(c)
-  const f = await form(c), next = localPath(f.text('next')), email = cleanEmail(f.text('email')), bad = (m: string) => signupPage(c, next, m, f.text('email'))
+  const f = await form(c), next = localPath(f.text('next'))
+  if (shut(next)) return closed(c)
+  const email = cleanEmail(f.text('email')), bad = (m: string) => signupPage(c, next, m, f.text('email'))
   if (!email) return bad('Enter a full email address, such as you@example.com.')
   const problem = passwordProblem(f.text('password')); if (problem) return bad(problem)
   if (tooMany(`signup:${c.get('ip')}`, 10, 60)) return bad('Too many new accounts from your connection. Try again in an hour.')
@@ -163,7 +167,7 @@ r.get('/google/callback', async (c) => {
       if (!existing.verified_at) { run('UPDATE users SET password_hash = NULL WHERE id = ?', existing.id); endAllSessions(existing.id) }
       run('UPDATE users SET google_id = ?, verified_at = coalesce(verified_at, ?) WHERE id = ?', who.sub, now(), existing.id); user = userById(existing.id)!
     } else {
-      if (setting('signups') === 'off') return closed(c)
+      if (shut(saved.next)) return closed(c)
       user = userById(createUser(email, null, who.sub))!
       run('UPDATE users SET name = ? WHERE id = ?', (who.name ?? '').slice(0, 100), user.id)
     }
@@ -207,13 +211,46 @@ r.post('/account/keys', async (c) => {
   return accountPage(c, key)
 })
 r.post('/account/keys/:id/delete', (c) => { run('DELETE FROM api_keys WHERE id = ? AND user_id = ?', Number(c.req.param('id')), c.get('user')!.id); flash(c, 'Key deleted.'); return c.redirect('/account') })
+r.post('/account/team', async (c) => {
+  const f = await form(c), user = c.get('user')!, email = cleanEmail(f.text('email')), role = Object.hasOwn(ROLES, f.text('role')) ? f.text('role') : 'viewer'
+  if (!email) throw new InputError('Enter a full email address.')
+  if (email === user.email.toLowerCase()) throw new InputError('That is your own address.')
+  if (get('SELECT 1 FROM members m JOIN users u ON u.id = m.user_id WHERE m.account_id = ? AND u.email = ?', user.id, email)) throw new InputError('That person is already in your team.')
+  if (tooMany(`invite:${user.id}`, 20, 60)) throw new InputError('You have sent a lot of invitations. Try again in an hour.')
+  const link = `${c.get('base')}/account/join/${invite(user, email, role)}`
+  const problem = await sendMail(email, `Join ${user.email} on ${setting('site_name')}`, `${user.email} has invited you to work on their links and QR codes.\n\nOpen this link within 7 days to join:\n${link}\n\nIf you did not expect this, ignore this message.`)
+  return accountPage(c, '', { link, email, sent: !problem })
+})
+r.post('/account/team/invites/:id/delete', (c) => { run('DELETE FROM invites WHERE id = ? AND account_id = ?', Number(c.req.param('id')), c.get('user')!.id); flash(c, 'Invitation cancelled.'); return c.redirect('/account#team') })
+r.post('/account/team/members/:id', async (c) => {
+  const f = await form(c), id = Number(c.req.param('id')), owner = c.get('user')!.id
+  if (f.text('action') === 'remove') { run('DELETE FROM members WHERE id = ? AND account_id = ?', id, owner); flash(c, 'Removed. They can no longer see your account.') }
+  else if (Object.hasOwn(ROLES, f.text('role'))) { run('UPDATE members SET role = ? WHERE id = ? AND account_id = ?', f.text('role'), id, owner); flash(c, 'Saved.') }
+  return c.redirect('/account#team')
+})
+r.post('/account/team/switch', async (c) => {
+  const id = Number((await form(c)).text('account')) || null, token = getCookie(c, 'session')!
+  if (id && !teamFor(c.get('user')!.id, id)) throw new InputError('You no longer have access to that account.')
+  workIn(token, id); return c.redirect('/links')
+})
+r.post('/account/team/leave', async (c) => { run('DELETE FROM members WHERE account_id = ? AND user_id = ?', Number((await form(c)).text('account')), c.get('user')!.id); flash(c, 'You have left that account.'); return c.redirect('/account') })
+const badInvite = (c: Ctx) => message(c, 'That invitation has ended', 'It has been used, cancelled or is over 7 days old. Ask for a new one.', 410)
+r.get('/account/join/:token', (c) => {
+  const i = peekInvite(c.req.param('token')); if (!i) return badInvite(c)
+  if (i.account_id === c.get('user')!.id) return message(c, 'This is your own invitation', 'Send the link to the person you want to invite. They open it and log in as themselves.')
+  return message(c, `Join ${i.owner.name || i.owner.email}?`, `You are logged in as ${c.get('user')!.email}. You ${i.role === 'editor' ? 'will be able to make, change and delete links' : 'will be able to look at links and results'} in the account of ${i.owner.email}. Your own account stays separate.`, 200, html`<form method="post"><button class="button">Join</button></form>`)
+})
+r.post('/account/join/:token', (c) => {
+  const i = accept(c.req.param('token'), c.get('user')!.id); if (!i) return badInvite(c)
+  workIn(getCookie(c, 'session')!, i.account_id); flash(c, `You have joined ${i.owner.name || i.owner.email}.`); return c.redirect('/links', 303)
+})
 r.get('/account/export.json', (c) => {
   const u = c.get('user')!
   c.header('Content-Disposition', 'attachment; filename="my-qricklinks-data.json"')
   return c.json({
     ...(limitsFor(u).cities ? { cities_credit: CREDIT_TEXT } : {}),
     account: { email: u.email, name: u.name, created_at: u.created_at },
-    links: all('SELECT id, slug, code, url, title, tags, expires_at, utm, gtin, design, scans, clicks, created_at FROM links WHERE user_id = ?', u.id).map((l) => ({ ...l, utm: JSON.parse(l.utm), design: JSON.parse(l.design), visits: all(`SELECT at, kind, country, ${limitsFor(u).cities ? 'region, city, ' : ''}device, os, browser, referrer FROM visits WHERE link_id = ?`, l.id) })),
+    links: all('SELECT id, slug, code, url, title, tags, expires_at, utm, gtin, design, page, rules, scans, clicks, created_at FROM links WHERE user_id = ?', u.id).map((l) => ({ ...l, page: l.page && JSON.parse(l.page), rules: JSON.parse(l.rules), utm: JSON.parse(l.utm), design: JSON.parse(l.design), visits: all(`SELECT at, kind, country, ${limitsFor(u).cities ? 'region, city, ' : ''}device, os, browser, referrer FROM visits WHERE link_id = ?`, l.id) })),
     payments: all('SELECT at, amount, currency FROM payments WHERE user_id = ?', u.id),
   })
 })

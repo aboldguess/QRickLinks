@@ -136,12 +136,20 @@ Set the new site up first, then run this. It copies accounts, links, looks and v
 | Links in total | 5 | 100 | No limit |
 | New links a month | 10 | 200 | 1,000 |
 | Scan history | 30 days | 1 year | 2 years |
+| Pages that hold several links | 1 | 10 | 50 |
+| People who can log in | 1 | 1 | 10 |
 | Own web addresses | 0 | 1 | 10 |
 | Logo, any colour, expiry, passwords, alerts | | Yes | Yes |
+| Different places by phone, country or date | | Yes | Yes |
+| Link pages without the site's name | | Yes | Yes |
 | Towns and cities, once [set up](#towns-and-cities-on-the-map) | | Yes | Yes |
 | Bulk create and API | | | Yes |
 
 Prices, limits and special offers are all editable in Admin, Plans and offers. Printed codes keep working when someone stops paying. If they have more links than their plan includes in total, the oldest ones up to that number stay fully editable. The rest still work and can be paused or deleted, but where they go cannot be changed. Accounts made before these limits came in keep their old number of links and length of history for as long as they stay on the same plan. Accounts moved from the old version have no limit in total while they stay on Free.
+
+**Link pages** open a list of links instead of sending people straight on, and can also ring a number or start an email. Each press is counted. A page counts as one of the links in the plan.
+
+**Teams:** an account owner invites people by email on the Account page. Each logs in as themselves and either changes links or only looks at results. They never see payments, API keys or the owner's password, and only the owner can change web addresses. If the plan drops to fewer places, the newest people are locked out until there is room.
 
 ## Look after it
 
@@ -160,6 +168,14 @@ curl https://example.com/api/v1/links -H "Authorization: Bearer $KEY" \
 ```
 
 `GET`, `PATCH` and `DELETE` work on `/api/v1/links/:id`. Add `/stats?days=30`, `/code.svg` or `/code.png` for results and codes. On plans that have them, results include `cities`, with a `cities_credit` line to show wherever you show the towns.
+
+To send some people elsewhere, add `rules`. The first that fits is used. `device` is `ios`, `android` or `computer`, `country` is a two-letter code, and `from` and `to` are dates:
+
+```json
+{"url": "https://example.com", "rules": [{"device": "ios", "url": "https://apps.apple.com/app/id1"}, {"country": "FR", "url": "https://example.com/fr"}]}
+```
+
+To make a page, send `page` instead of `url`: `{"page": {"title": "Corner Cafe", "text": "Open daily", "items": [{"label": "Menu", "url": "https://example.com/menu"}]}}`.
 
 ## Work on it
 

@@ -68,6 +68,7 @@ r.post('/admin/plans/:id', async (c) => {
   const limits: Record<string, unknown> = {}
   for (const k of Object.keys(COUNT_LABELS)) { const t = f.text(k).trim(), n = Math.trunc(Number(t)); if (t && (!Number.isFinite(n) || n < 0)) throw new InputError('Limits should be whole numbers.'); limits[k] = t ? n : null }
   limits.stats_days = Math.min(730, Math.max(1, Number(limits.stats_days) || 30))
+  if (limits.seats === 0) limits.seats = 1
   for (const k of Object.keys(FLAG_LABELS)) limits[k] = f.on(k)
   const om = minor(f.text('offer_month'), null), oy = minor(f.text('offer_year'), null)
   if (f.on('offer_on') && ((!om && !oy) || om === 0 || oy === 0)) throw new InputError('Give the offer a price above zero, or turn it off.')

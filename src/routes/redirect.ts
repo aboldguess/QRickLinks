@@ -3,9 +3,10 @@ import { html } from 'hono/html'
 import { get, now, run } from '../db.ts'
 import { checkPassword, tooMany } from '../lib/auth.ts'
 import { destination, findLink, InputError, type Link } from '../lib/links.ts'
-import { isBot, recordVisit } from '../lib/visits.ts'
+import { countryOf } from '../lib/geo.ts'
+import { isBot, readAgent, recordTap, recordVisit } from '../lib/visits.ts'
 import { field, page, type Ctx, type Env } from '../views/layout.ts'
-import { message, notFound } from '../views/public.ts'
+import { linkPage, message, notFound } from '../views/public.ts'
 import { form } from './helpers.ts'
 
 function send(c: Ctx, link: Link, kind: 'scan' | 'click') {
@@ -15,7 +16,8 @@ function send(c: Ctx, link: Link, kind: 'scan' | 'click') {
     try { recordVisit(link, kind, { ip: c.get('ip'), ua, referrer: c.req.header('referer') ?? '' }) } catch (e) { console.error('Could not record a visit:', (e as Error).message) }
   }
   c.header('Cache-Control', 'no-store'); c.header('Referrer-Policy', 'no-referrer-when-downgrade')
-  return c.redirect(destination(link), 302)
+  const to = destination(link, () => ({ ...readAgent(ua), country: countryOf(c.get('ip')) }))
+  return to ? c.redirect(to, 302) : linkPage(c, link)
 }
 const ask = (c: Ctx, wrong = '') => {
   // The answer is a redirect to another site, which form-action would block.
@@ -56,6 +58,15 @@ export function redirectRoutes(host?: string) {
       return send(c, h.link, h.kind)
     })
   }
+  // A link on a page. It comes through here so that it can be counted.
+  r.get('/:key/go/:item', (c) => {
+    const h = find(c), item = h?.link.page?.items.find((i) => i.id === c.req.param('item')); if (!h || !item) return notFound(c)
+    const stopped = gate(c, h.link); if (stopped) return stopped
+    if (h.link.password_hash) return c.redirect('/' + c.req.param('key'))
+    if (c.req.method !== 'HEAD' && !isBot(c.req.header('user-agent') ?? '')) try { recordTap(h.link.id, item.id) } catch (e) { console.error('Could not count a press:', (e as Error).message) }
+    c.header('Cache-Control', 'no-store'); c.header('Referrer-Policy', 'no-referrer-when-downgrade')
+    return c.redirect(item.url, 302)
+  })
   return r
 }
 

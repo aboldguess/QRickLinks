@@ -6,7 +6,7 @@ import { COUNT_LABELS, FLAG_LABELS, keptTerms, planById, type Limits, type Plan 
 import { envValue, money, SECRET_KEYS, setting, type SettingKey } from '../lib/settings.ts'
 import { citiesReady, geoStatus, hasKeys } from '../lib/geo.ts'
 import { all, get } from '../db.ts'
-import { countryName } from '../lib/visits.ts'
+import { countryName } from '../lib/countries.ts'
 import { credit } from './charts.ts'
 import { bareUrl, checkbox, date, field, num, page, plural, select, type Ctx } from './layout.ts'
 
@@ -52,7 +52,7 @@ export function usersPage(c: Ctx, q: string) {
 }
 
 export function userPage(c: Ctx, u: User, plans: Plan[]) {
-  const links = all('SELECT id, slug, title, url, scans + clicks AS visits, blocked_reason FROM links WHERE user_id = ? ORDER BY id DESC LIMIT 50', u.id), pays = all('SELECT * FROM payments WHERE user_id = ? ORDER BY at DESC', u.id)
+  const links = all('SELECT id, slug, title, url, page, rules, scans + clicks AS visits, blocked_reason FROM links WHERE user_id = ? ORDER BY id DESC LIMIT 50', u.id), pays = all('SELECT * FROM payments WHERE user_id = ? ORDER BY at DESC', u.id)
   const act = (a: string) => html`<input type="hidden" name="action" value="${a}">`
   return page(c, {
     title: u.email, nav: 'admin', body: html`${sub('users')}<h1 class="break">${u.email}</h1><p>${u.name ? u.name + '. ' : ''}Joined ${date(u.created_at)}. ${u.verified_at ? 'Email confirmed.' : 'Email not confirmed.'} ${u.suspended_at ? html`<strong>Suspended ${date(u.suspended_at)}.</strong>` : ''}</p>
@@ -67,16 +67,18 @@ export function userPage(c: Ctx, u: User, plans: Plan[]) {
   })
 }
 
-const linkTable = (rows: any[]) => html`<div class="scroll"><table><tr><th>Link</th><th>Goes to</th><th class="r">Visits</th><th></th></tr>${rows.map((l) => html`<tr><td>${l.slug}${l.email ? html`<br><a href="/admin/users/${l.user_id}">${l.email}</a>` : ''}</td><td class="break" style="min-width:14rem">${bareUrl(l.url)}${l.blocked_reason ? html`<br><strong>Blocked: ${l.blocked_reason}</strong>` : ''}</td><td class="r">${num(l.visits)}</td><td>
+/** Everywhere a link can lead, so that nothing is hidden from the owner of the site. */
+const places = (l: { url: string; page?: string | null; rules?: string }) => [l.url, ...(l.page ? JSON.parse(l.page).items : []).map((i: { url: string }) => i.url), ...JSON.parse(l.rules ?? '[]').map((r: { url: string }) => r.url)].filter(Boolean).map(bareUrl).join(', ') || 'An empty page'
+const linkTable = (rows: any[]) => html`<div class="scroll"><table><tr><th>Link</th><th>Goes to</th><th class="r">Visits</th><th></th></tr>${rows.map((l) => html`<tr><td>${l.slug}${l.email ? html`<br><a href="/admin/users/${l.user_id}">${l.email}</a>` : ''}</td><td class="break" style="min-width:14rem">${places(l)}${l.blocked_reason ? html`<br><strong>Blocked: ${l.blocked_reason}</strong>` : ''}</td><td class="r">${num(l.visits)}</td><td>
   <form method="post" action="/admin/links/${l.id}">${l.blocked_reason ? html`<button class="copy" name="action" value="unblock">Unblock</button>` : html`<label class="sr" for="why${l.id}">Reason</label><input id="why${l.id}" name="reason" placeholder="Reason" style="min-width:9rem"><button class="copy" name="action" value="block">Block</button>`}</form></td></tr>`)}</table></div>`
 
 export function linksAdmin(c: Ctx, q: string) {
-  const reports = all('SELECT r.*, l.slug, l.url, l.id AS lid, l.blocked_reason FROM reports r JOIN links l ON l.id = r.link_id WHERE r.resolved_at IS NULL ORDER BY r.id DESC LIMIT 100')
+  const reports = all('SELECT r.*, l.slug, l.url, l.page, l.rules, l.id AS lid, l.blocked_reason FROM reports r JOIN links l ON l.id = r.link_id WHERE r.resolved_at IS NULL ORDER BY r.id DESC LIMIT 100')
   const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`
-  const rows = all(`SELECT l.id, l.slug, l.url, l.user_id, l.blocked_reason, l.scans + l.clicks AS visits, u.email FROM links l JOIN users u ON u.id = l.user_id WHERE l.slug LIKE ? ESCAPE '\\' OR l.url LIKE ? ESCAPE '\\' OR l.code = ? ORDER BY l.id DESC LIMIT 100`, like, like, q)
+  const rows = all(`SELECT l.id, l.slug, l.url, l.page, l.rules, l.user_id, l.blocked_reason, l.scans + l.clicks AS visits, u.email FROM links l JOIN users u ON u.id = l.user_id WHERE l.slug LIKE ? ESCAPE '\\' OR l.url LIKE ? ESCAPE '\\' OR l.page LIKE ? ESCAPE '\\' OR l.rules LIKE ? ESCAPE '\\' OR l.code = ? ORDER BY l.id DESC LIMIT 100`, like, like, like, like, q)
   return page(c, {
     title: 'Links and reports', nav: 'admin', body: html`<h1>Links and reports</h1>${sub('links')}
-    <h2>Reports to look at</h2>${reports.length ? html`<ul class="guides">${reports.map((r) => html`<li><p><strong>${r.slug}</strong> goes to <span class="break">${bareUrl(r.url)}</span></p><p>"${r.reason}"${r.email ? ` from ${r.email}` : ''}, ${date(r.at)}</p><form class="actions" method="post" action="/admin/links/${r.lid}"><input type="hidden" name="reason" value="Reported as harmful"><button class="button bad small" name="action" value="block">Block the link</button><button class="button line small" name="action" value="dismiss">Dismiss</button></form></li>`)}</ul>` : html`<p>None. People can report a link from the foot of any page.</p>`}
+    <h2>Reports to look at</h2>${reports.length ? html`<ul class="guides">${reports.map((r) => html`<li><p><strong>${r.slug}</strong> goes to <span class="break">${places(r)}</span></p><p>"${r.reason}"${r.email ? ` from ${r.email}` : ''}, ${date(r.at)}</p><form class="actions" method="post" action="/admin/links/${r.lid}"><input type="hidden" name="reason" value="Reported as harmful"><button class="button bad small" name="action" value="block">Block the link</button><button class="button line small" name="action" value="dismiss">Dismiss</button></form></li>`)}</ul>` : html`<p>None. People can report a link from the foot of any page.</p>`}
     <h2 style="margin-top:2rem">All links</h2><form class="toolbar"><div><label class="sr" for="q">Search</label><input id="q" type="search" name="q" value="${q}" placeholder="Name, code or destination"></div><button class="button line small">Search</button></form>${linkTable(rows)}`,
   })
 }
@@ -91,7 +93,7 @@ export function plansPage(c: Ctx, plans: Plan[]) {
       <form method="post" action="/admin/plans/${p.id}"><div class="row">${field('Name', 'name', p.name, { required: true })}${field('Short description', 'tagline', p.tagline)}${field('Badge', 'badge', p.badge, { placeholder: 'Most popular' })}${field('Position', 'position', p.position, { type: 'number' })}</div>
       <div class="row">${field(`Price a month (${cur})`, 'price_month', pounds(p.price_month), { attrs: 'inputmode="decimal"' })}${field(`Price a year (${cur})`, 'price_year', pounds(p.price_year), { attrs: 'inputmode="decimal"' })}</div>
       <fieldset><legend>Special offer</legend><p class="hint">People who join during the offer keep the offer price.</p><div class="row">${field('Offer name', 'offer_name', p.offer_name, { placeholder: 'New year offer' })}${field('Offer price a month', 'offer_month', pounds(p.offer_month), { attrs: 'inputmode="decimal"' })}${field('Offer price a year', 'offer_year', pounds(p.offer_year), { attrs: 'inputmode="decimal"' })}${field('Last day', 'offer_ends', p.offer_ends, { type: 'date' })}</div>${checkbox('Offer is on', 'offer_on', p.offer_on)}</fieldset>
-      <fieldset><legend>What it includes</legend><p class="hint">Leave a number blank for no limit.</p><div class="row">${(Object.keys(COUNT_LABELS) as (keyof typeof COUNT_LABELS)[]).map((k) => field(COUNT_LABELS[k], k, p.limits[k], { type: 'number', attrs: k === 'stats_days' ? 'min="1" max="730" required' : 'min="0"' }))}</div>
+      <fieldset><legend>What it includes</legend><p class="hint">Leave a number blank for no limit. "People who can log in" counts the owner of the account.</p><div class="row">${(Object.keys(COUNT_LABELS) as (keyof typeof COUNT_LABELS)[]).map((k) => field(COUNT_LABELS[k], k, p.limits[k], { type: 'number', attrs: k === 'stats_days' ? 'min="1" max="730" required' : 'min="0"' }))}</div>
       <div class="row">${(Object.keys(FLAG_LABELS) as (keyof typeof FLAG_LABELS)[]).map((k) => checkbox(FLAG_LABELS[k], k, (p.limits as Limits)[k]))}</div></fieldset>
       ${checkbox('Hide from the pricing page', 'archived', p.archived, 'People already on it keep it.')}<button class="button">Save ${p.name}</button></form>
       ${count === 0 && !free ? html`<form method="post" action="/admin/plans/${p.id}/delete" data-sure="Delete the plan ${p.name}?" style="margin-top:.8rem"><button class="copy">Delete this plan</button></form>` : ''}</details>` })}

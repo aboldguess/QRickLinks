@@ -59,6 +59,16 @@ UPDATE users SET kept_terms = (SELECT json_object('plan', p.id, 'total_links', N
 UPDATE plans SET limits = json_set(limits, '$.total_links', 5) WHERE id = (SELECT id FROM plans WHERE price_month = 0 AND price_year = 0 ORDER BY archived, position, id LIMIT 1);
 UPDATE plans SET limits = json_set(limits, '$.total_links', 100, '$.stats_days', 365) WHERE name = 'Pro' AND json_extract(limits, '$.links') = 200 AND json_extract(limits, '$.stats_days') = 730;
 UPDATE plans SET limits = json_set(limits, '$.links', 1000) WHERE name = 'Business' AND json_extract(limits, '$.links') IS NULL;
+`, `
+ALTER TABLE links ADD COLUMN page TEXT;
+ALTER TABLE links ADD COLUMN rules TEXT NOT NULL DEFAULT '[]';
+CREATE TABLE taps (link_id INTEGER NOT NULL REFERENCES links(id) ON DELETE CASCADE, item TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (link_id, item, day)) STRICT;
+CREATE TABLE members (id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (account_id, user_id)) STRICT;
+CREATE INDEX members_user ON members(user_id);
+CREATE TABLE invites (id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL, role TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL) STRICT;
+ALTER TABLE sessions ADD COLUMN account_id INTEGER;
+UPDATE plans SET limits = json_set(limits, '$.pages', CASE WHEN price_month = 0 AND price_year = 0 THEN 1 WHEN name = 'Business' THEN 50 ELSE 10 END, '$.seats', CASE WHEN name = 'Business' THEN 10 ELSE 1 END,
+  '$.routing', json(CASE WHEN price_month > 0 OR price_year > 0 THEN 'true' ELSE 'false' END), '$.unbranded', json(CASE WHEN price_month > 0 OR price_year > 0 THEN 'true' ELSE 'false' END));
 `]
 
 export function openDb(dataDir: string) {
@@ -104,9 +114,9 @@ function seedPlans() {
   const add = (name: string, tagline: string, badge: string, m: number, y: number, limits: object, pos: number) =>
     run('INSERT INTO plans (name, tagline, badge, price_month, price_year, limits, position) VALUES (?,?,?,?,?,?,?)', name, tagline, badge, m, y, JSON.stringify(limits), pos)
   add('Free', 'For trying it out and small jobs', '', 0, 0,
-    { total_links: 5, links: 10, custom_names: 3, stats_days: 30, themes: 1, domains: 0, full_colour: false, logos: false, formats: false, controls: false, monitoring: false, cities: false, export: false, bulk: false, api: false }, 0)
+    { total_links: 5, links: 10, custom_names: 3, pages: 1, seats: 1, routing: false, unbranded: false, stats_days: 30, themes: 1, domains: 0, full_colour: false, logos: false, formats: false, controls: false, monitoring: false, cities: false, export: false, bulk: false, api: false }, 0)
   add('Pro', 'For a business with things to print', 'Most popular', 900, 9000,
-    { total_links: 100, links: 200, custom_names: null, stats_days: 365, themes: 10, domains: 1, full_colour: true, logos: true, formats: true, controls: true, monitoring: true, cities: true, export: true, bulk: false, api: false }, 1)
+    { total_links: 100, links: 200, custom_names: null, pages: 10, seats: 1, routing: true, unbranded: true, stats_days: 365, themes: 10, domains: 1, full_colour: true, logos: true, formats: true, controls: true, monitoring: true, cities: true, export: true, bulk: false, api: false }, 1)
   add('Business', 'For packaging, products and agencies', '', 2900, 29000,
-    { total_links: null, links: 1000, custom_names: null, stats_days: 730, themes: null, domains: 10, full_colour: true, logos: true, formats: true, controls: true, monitoring: true, cities: true, export: true, bulk: true, api: true }, 2)
+    { total_links: null, links: 1000, custom_names: null, pages: 50, seats: 10, routing: true, unbranded: true, stats_days: 730, themes: null, domains: 10, full_colour: true, logos: true, formats: true, controls: true, monitoring: true, cities: true, export: true, bulk: true, api: true }, 2)
 }

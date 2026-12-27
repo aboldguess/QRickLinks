@@ -2,36 +2,38 @@ import type { Context } from 'hono'
 import { html, raw } from 'hono/html'
 import { getCookie, deleteCookie } from 'hono/cookie'
 import type { User } from '../lib/auth.ts'
+import type { Team } from '../lib/team.ts'
 import { planById } from '../lib/plans.ts'
 import { setting } from '../lib/settings.ts'
 
-export type Env = { Variables: { user: User | undefined; base: string; ip: string; secure: boolean } }
+/** `user` is whose links are being worked on. `me` is the person logged in, and `team` is set when that is someone else's account. */
+export type Env = { Variables: { user: User | undefined; me?: User; team?: Team; base: string; ip: string; secure: boolean } }
 export type Ctx = Context<Env>
 export type Html = ReturnType<typeof html>
 
 export const mark = raw(`<svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path fill-rule="evenodd" d="M4 0h20a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4zm2 6v16h16V6z"/><rect x="10" y="10" width="8" height="8" rx="1.5"/><path d="M32 0h8v8h-8zM32 12h8v8h-8zM12 32h8v8h-8zM0 32h8v8H0zM24 32h4v-4h4v-4h8v8h-4v8H24z"/></svg>`)
 
 /** Black or white, whichever is easier to read on this colour. */
-function readable(hex: string) {
+export function readable(hex: string) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
   return (r * 299 + g * 587 + b * 114) / 1000 > 140 ? '#000000' : '#ffffff'
 }
 
-interface Page { title: string; body: unknown; wide?: boolean; description?: string; scripts?: string[]; index?: boolean; bare?: boolean; nav?: string; status?: number }
+interface Page { title: string; plain?: boolean; body: unknown; wide?: boolean; description?: string; scripts?: string[]; index?: boolean; bare?: boolean; nav?: string; status?: number }
 
 export async function page(c: Ctx, p: Page) {
-  const user = c.get('user'), site = setting('site_name')
+  const user = c.get('user'), me = c.get('me') ?? user, team = user && c.get('team'), site = setting('site_name')
   const brand = setting('brand_color'), ink = setting('ink_color')
   let flash: { kind: string; text: string; upgrade?: boolean } | undefined
   const cookie = getCookie(c, 'flash')
   if (cookie) { try { flash = JSON.parse(cookie) } catch { /* ignore */ } deleteCookie(c, 'flash', { path: '/' }) }
-  const plan = user && planById(user.plan_id)
+  const plan = user && planById((team?.account ?? user).plan_id), changes = team?.role !== 'viewer'
   const link = (href: string, label: string, key: string) => html`<a href="${href}" ${p.nav === key ? raw('aria-current="page"') : ''}>${label}</a>`
   const doc = html`<!doctype html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${p.title === site ? site : `${p.title} | ${site}`}</title>
+<title>${p.plain ? p.title : p.title === site ? site : `${p.title} | ${site}`}</title>
 ${p.description ? html`<meta name="description" content="${p.description}"><meta property="og:title" content="${p.title}"><meta property="og:description" content="${p.description}"><meta property="og:type" content="website">` : ''}
 ${p.index ? html`<link rel="canonical" href="${c.get('base')}${new URL(c.req.url).pathname}">` : html`<meta name="robots" content="noindex">`}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -48,13 +50,14 @@ ${p.bare ? '' : html`<header class="top"><div class="wrap">
   <button class="menu-button" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
   <nav id="menu" aria-label="Main">
     ${user
-      ? html`${link('/links', 'Links', 'links')}${link('/styles', 'Styles', 'styles')}${link('/domains', 'Web addresses', 'domains')}${plan?.limits.bulk ? link('/bulk', 'Bulk create', 'bulk') : ''}${link('/guides', 'Guides', 'guides')}${user.is_admin ? link('/admin', 'Admin', 'admin') : ''}
-        <span class="gap"></span>${plan && plan.price_month === 0 && user.plan_source === 'free' ? html`<a class="button small sun" href="/pricing">Upgrade</a>` : ''}${link('/account', 'Account', 'account')}
+      ? html`${link('/links', 'Links', 'links')}${changes ? link('/styles', 'Styles', 'styles') : ''}${team ? '' : link('/domains', 'Web addresses', 'domains')}${plan?.limits.bulk && changes ? link('/bulk', 'Bulk create', 'bulk') : ''}${link('/guides', 'Guides', 'guides')}${me?.is_admin ? link('/admin', 'Admin', 'admin') : ''}
+        <span class="gap"></span>${!team && plan && plan.price_month === 0 && user.plan_source === 'free' ? html`<a class="button small sun" href="/pricing">Upgrade</a>` : ''}${link('/account', 'Account', 'account')}
         <form method="post" action="/logout"><button class="plain">Log out</button></form>`
       : html`${link('/pricing', 'Pricing', 'pricing')}${link('/guides', 'Guides', 'guides')}<span class="gap"></span>${link('/login', 'Log in', 'login')}<a class="button small" href="/signup">${setting('hero_cta')}</a>`}
   </nav>
 </div></header>`}
-${flash ? html`<div class="flash ${flash.kind}" role="status"><div class="wrap"><p>${flash.text}</p>${flash.upgrade ? html`<a class="button small" href="/pricing">See plans</a>` : ''}</div></div>` : ''}
+${team && !p.bare ? html`<div class="acting"><div class="wrap"><p>You are working in <strong>${team.account.name || team.account.email}</strong>'s account.</p><form method="post" action="/account/team/switch"><button class="copy">Go back to your own</button></form></div></div>` : ''}
+${flash ? html`<div class="flash ${flash.kind}" role="status"><div class="wrap"><p>${flash.text}</p>${flash.upgrade && !team ? html`<a class="button small" href="/pricing">See plans</a>` : ''}</div></div>` : ''}
 <main id="main" class="${p.wide ? '' : 'wrap'}">${p.body}</main>
 ${p.bare ? '' : html`<footer class="foot"><div class="wrap">
   <span>${setting('business_name') || site}</span>

@@ -10,7 +10,7 @@ import { toPng } from '../src/lib/codes.ts'
 import { limitsFor } from '../src/lib/plans.ts'
 import { setting, saveSetting } from '../src/lib/settings.ts'
 import { setupKey } from '../src/routes/account.ts'
-import { Browser, fresh, HOST, member, newest, owner } from './helpers.ts'
+import { Browser, fresh, HOST, member, newest, owner, undoNewer } from './helpers.ts'
 
 beforeEach(fresh)
 const make = async (b: Browser, extra: Record<string, string> = {}) => { await b.post('/links', { url: 'https://192.0.2.1/menu', ...extra }); return newest() }
@@ -90,7 +90,7 @@ test('lowering the limits spares existing accounts until they change plan', asyn
     run("UPDATE plans SET limits = json_remove(json_set(limits, '$.links', json(CASE name WHEN 'Free' THEN '10' WHEN 'Pro' THEN '200' ELSE 'null' END), '$.stats_days', CASE name WHEN 'Free' THEN 30 ELSE 730 END), '$.total_links')")
     for (const p of ['Free', 'Pro', 'Business']) run('INSERT INTO users (email, plan_id, created_at) VALUES (?, (SELECT id FROM plans WHERE name = ?), ?)', p, p, '2026-12-01')
     openDb(':memory:')
-    const old = new DatabaseSync(file); old.exec('ALTER TABLE users DROP COLUMN kept_terms; PRAGMA user_version = 2'); old.close(); openDb(dir)
+    const old = new DatabaseSync(file); undoNewer(old); old.exec('PRAGMA user_version = 2'); old.close(); openDb(dir)
     const of = (email: string) => { const L = limitsFor(userByEmail(email)!); return [L.total_links ?? null, L.links, L.stats_days] }
     assert.deepEqual(['Free', 'Pro', 'Business'].map(of), [[null, 10, 30], [null, 200, 730], [null, null, 730]])
     for (const p of ['Free', 'Pro', 'Business']) run('INSERT INTO users (email, plan_id, created_at) VALUES (?, (SELECT id FROM plans WHERE name = ?), ?)', 'new' + p, p, '2026-12-28')

@@ -11,7 +11,7 @@ import { all, get, openDb, run } from '../src/db.ts'
 import { citiesReady, fromTar, geoStatus, locate, source, startGeo, stopGeo, updateCities, updateCitiesIfDue } from '../src/lib/geo.ts'
 import { saveInternal, saveSetting, setting } from '../src/lib/settings.ts'
 import { closeUp, project } from '../src/views/charts.ts'
-import { Browser, fresh, member, newest, owner } from './helpers.ts'
+import { Browser, fresh, member, newest, owner, undoNewer } from './helpers.ts'
 
 const FIXTURE = fs.readFileSync(new URL('./fixtures/GeoLite2-City-Test.mmdb', import.meta.url))
 function tar(files: [string, Buffer][]) {
@@ -103,7 +103,7 @@ test('a database from before this feature is upgraded', () => {
   openDb(dir); run("UPDATE plans SET limits = json_remove(limits, '$.cities')"); saveInternal('x', 'y'); openDb(':memory:')
   const old = new DatabaseSync(path.join(dir, 'qricklinks.db'))
   for (const c of ['region', 'city', 'lat', 'lon']) old.exec(`ALTER TABLE visits DROP COLUMN ${c}`)
-  old.exec('ALTER TABLE users DROP COLUMN kept_terms'); old.exec('PRAGMA user_version = 1'); old.close(); openDb(dir)
+  undoNewer(old); old.exec('PRAGMA user_version = 1'); old.close(); openDb(dir)
   assert.deepEqual(all('SELECT name, limits FROM plans ORDER BY position').map((p) => [p.name, JSON.parse(p.limits).cities]), [['Free', false], ['Pro', true], ['Business', true]])
   assert.equal(get("SELECT count(*) AS n FROM pragma_table_info('visits') WHERE name IN ('region', 'city', 'lat', 'lon')")!.n, 4); openDb(':memory:')
 })
