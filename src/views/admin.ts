@@ -2,7 +2,7 @@ import { html, raw } from 'hono/html'
 import type { User } from '../lib/auth.ts'
 import { billingReady, isTestMode } from '../lib/billing.ts'
 import { mailReady } from '../lib/mail.ts'
-import { COUNT_LABELS, FLAG_LABELS, planById, type Limits, type Plan } from '../lib/plans.ts'
+import { COUNT_LABELS, FLAG_LABELS, keptTerms, planById, type Limits, type Plan } from '../lib/plans.ts'
 import { envValue, money, SECRET_KEYS, setting, type SettingKey } from '../lib/settings.ts'
 import { citiesReady, geoStatus, hasKeys } from '../lib/geo.ts'
 import { all, get } from '../db.ts'
@@ -57,7 +57,8 @@ export function userPage(c: Ctx, u: User, plans: Plan[]) {
   return page(c, {
     title: u.email, nav: 'admin', body: html`${sub('users')}<h1 class="break">${u.email}</h1><p>${u.name ? u.name + '. ' : ''}Joined ${date(u.created_at)}. ${u.verified_at ? 'Email confirmed.' : 'Email not confirmed.'} ${u.suspended_at ? html`<strong>Suspended ${date(u.suspended_at)}.</strong>` : ''}</p>
     <section class="section"><div><h2>Plan</h2><p>${u.plan_source === 'stripe' ? `Pays ${money(u.sub_amount ?? 0)} a ${u.sub_interval} through Stripe. Change it there.` : 'A plan you set here is free of charge and does not end by itself.'}</p></div>${u.plan_source === 'stripe' ? html`<p><strong>${planById(u.plan_id)!.name}</strong></p>` : html`<form method="post">${act('plan')}${select('Plan', 'plan_id', String(u.plan_id), plans.map((p) => [String(p.id), p.name]))}<button class="button line">Set plan</button></form>`}</section>
-    <section class="section"><div><h2>Bonus links</h2><p>Extra new links every month, on top of the plan.</p></div><form method="post">${act('bonus')}${field('Extra links a month', 'bonus', u.bonus_links, { type: 'number', attrs: 'min="0" max="100000"' })}<button class="button line">Save</button></form></section>
+    ${keptTerms(u) ? html`<section class="section"><div><h2>Older limits</h2><p>This person joined before the limits were lowered, so they keep their old ones while they stay on this plan.</p></div><form method="post" data-sure="Give this person the current limits of their plan? Links over the limit keep working.">${act('terms')}<button class="button line">Use the current limits</button></form></section>` : ''}
+    <section class="section"><div><h2>Bonus links</h2><p>Extra new links every month, on top of the plan. They also raise the number of links in total.</p></div><form method="post">${act('bonus')}${field('Extra links a month', 'bonus', u.bonus_links, { type: 'number', attrs: 'min="0" max="100000"' })}<button class="button line">Save</button></form></section>
     <section class="section"><div><h2>Password</h2><p>Makes a temporary password that has to be changed at the next login.</p></div><form method="post" data-sure="Replace this person's password? They will be logged out.">${act('password')}<button class="button line">Make a temporary password</button></form></section>
     <section class="section"><div><h2>Access</h2></div><div class="actions">${u.id === c.get('user')!.id ? html`<p>This is you.</p>` : html`<form method="post" data-sure="${u.suspended_at ? 'Let this person back in? Their links will work again.' : 'Suspend this account? They will be logged out and all their links will stop.'}">${act(u.suspended_at ? 'restore' : 'suspend')}<button class="button ${u.suspended_at ? 'line' : 'bad'}">${u.suspended_at ? 'Restore account' : 'Suspend account'}</button></form>
       <form method="post" data-sure="${u.is_admin ? 'Remove admin access?' : 'Give this person full admin access, including everyone\'s data?'}">${act('admin')}<button class="button line">${u.is_admin ? 'Remove admin access' : 'Make admin'}</button></form>`}</div></section>
@@ -85,7 +86,7 @@ export function plansPage(c: Ctx, plans: Plan[]) {
   const cur = setting('currency').toUpperCase()
   return page(c, {
     title: 'Plans and offers', nav: 'admin', body: html`<h1>Plans and offers</h1>${sub('plans')}
-    <p>Changes show on the pricing page straight away. New prices apply to new customers. People who already pay keep their price until they change plan. Limits apply to everyone on the plan.</p>
+    <p>Changes show on the pricing page straight away. New prices apply to new customers. People who already pay keep their price until they change plan. Limits apply to everyone on the plan, except accounts from before December 2026, which keep their old number of links and length of history if those were better. Links over the limit in total keep working, but where they go cannot be changed.</p>
     ${plans.map((p) => { const free = !p.price_month && !p.price_year, count = get('SELECT count(*) AS n FROM users WHERE plan_id = ?', p.id)!.n; return html`<details><summary>${p.name}: ${free ? 'free' : `${money(p.price_month)} a month or ${money(p.price_year)} a year`}, ${plural(count, 'person', 'people')}${p.archived ? ', hidden' : ''}</summary>
       <form method="post" action="/admin/plans/${p.id}"><div class="row">${field('Name', 'name', p.name, { required: true })}${field('Short description', 'tagline', p.tagline)}${field('Badge', 'badge', p.badge, { placeholder: 'Most popular' })}${field('Position', 'position', p.position, { type: 'number' })}</div>
       <div class="row">${field(`Price a month (${cur})`, 'price_month', pounds(p.price_month), { attrs: 'inputmode="decimal"' })}${field(`Price a year (${cur})`, 'price_year', pounds(p.price_year), { attrs: 'inputmode="decimal"' })}</div>

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, test } from 'node:test'
-import { all, get, run } from '../src/db.ts'
+import { all, get, openDb, run } from '../src/db.ts'
+import { userByEmail } from '../src/lib/auth.ts'
 import { toPng } from '../src/lib/codes.ts'
+import { limitsFor } from '../src/lib/plans.ts'
 import { setting, saveSetting } from '../src/lib/settings.ts'
 import { setupKey } from '../src/routes/account.ts'
 import { Browser, fresh, HOST, member, newest, owner } from './helpers.ts'
@@ -49,15 +55,48 @@ test('paused, ended, blocked and password links', async () => {
 })
 test('the free plan has limits, bonus links raise them, and old links keep working', async () => {
   const boss = await owner(), b = await member()
-  for (let i = 0; i < 10; i++) await make(b)
-  await make(b); assert.match(b.flash, /all 10/); assert.equal(get('SELECT count(*) AS n FROM links')!.n, 10)
+  for (let i = 0; i < 5; i++) await make(b)
+  await make(b); assert.match(b.flash, /5 links in total/); assert.equal(get('SELECT count(*) AS n FROM links')!.n, 5)
   const uid = get("SELECT id FROM users WHERE email = 'cafe@shop.test'")!.id
-  await boss.post(`/admin/users/${uid}`, { action: 'bonus', bonus: '1' }); await make(b); assert.equal(get('SELECT count(*) AS n FROM links')!.n, 11)
+  await boss.post(`/admin/users/${uid}`, { action: 'bonus', bonus: '1' }); await make(b); assert.equal(get('SELECT count(*) AS n FROM links')!.n, 6)
   const l = newest(); await b.post(`/links/${l.id}/style`, { fg: '#123456' }); assert.match(b.flash, /Any colour.*Pro/)
   await b.post(`/links/${l.id}/style`, { fg: '#800000', pattern: 'circle' }); assert.equal(JSON.parse(newest().design).pattern, 'circle')
   await b.post(`/links/${l.id}/style`, { format: 'aztec' }); assert.match(b.flash, /Pro/)
   assert.equal((await b.go('/bulk')).status, 422); assert.equal((await b.go('/links/export.csv')).status, 422)
   assert.equal((await new Browser().go('/' + l.code)).status, 302)
+})
+test('deleting links makes room, but the monthly limit still holds', async () => {
+  const b = await member()
+  for (let i = 0; i < 10; i++) { const l = await make(b); await b.post(`/links/${l.id}/delete`) }
+  assert.equal(get('SELECT count(*) AS n FROM links')!.n, 0); await make(b); assert.match(b.flash, /all 10/)
+})
+test('after leaving a paid plan, links over the total keep working but cannot be sent elsewhere', async () => {
+  const b = await member('cafe@shop.test', 'Pro'), made: ReturnType<typeof newest>[] = []
+  for (let i = 0; i < 7; i++) made.push(await make(b))
+  const urlOf = (l: any) => get('SELECT url FROM links WHERE id = ?', l.id)!.url, save = (l: any, url: string, more = {}) => b.post(`/links/${l.id}/settings`, { url, slug: l.slug, title: l.title, ...more })
+  run("UPDATE users SET plan_id = (SELECT id FROM plans WHERE name = 'Free')")
+  await save(made[4], 'https://new.example/5'); assert.equal(urlOf(made[4]), 'https://new.example/5')
+  const no = await save(made[5], 'https://new.example/6'); assert.equal(no.status, 422); assert.match(await no.text(), /over the number your plan includes/); assert.equal(urlOf(made[5]), made[5].url)
+  assert.match(await b.text(`/links/${made[5].id}/settings`), /readonly/); assert.doesNotMatch(await b.text(`/links/${made[4].id}/settings`), /readonly/)
+  assert.equal((await save(made[5], made[5].url, { expired_url: 'https://new.example/x' })).status, 422)
+  await save(made[5], made[5].url, { title: 'Van', paused: '1' }); assert.deepEqual({ ...get('SELECT title, paused FROM links WHERE id = ?', made[5].id)! }, { title: 'Van', paused: 1 })
+  assert.equal((await new Browser().go('/' + made[6].code)).status, 302)
+  await b.post(`/links/${made[0].id}/delete`); await save(made[5], 'https://new.example/6'); assert.equal(urlOf(made[5]), 'https://new.example/6')
+})
+test('lowering the limits spares existing accounts until they change plan', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qrl-')), file = path.join(dir, 'qricklinks.db')
+  try {
+    openDb(dir)
+    run("UPDATE plans SET limits = json_remove(json_set(limits, '$.links', json(CASE name WHEN 'Free' THEN '10' WHEN 'Pro' THEN '200' ELSE 'null' END), '$.stats_days', CASE name WHEN 'Free' THEN 30 ELSE 730 END), '$.total_links')")
+    for (const p of ['Free', 'Pro', 'Business']) run('INSERT INTO users (email, plan_id, created_at) VALUES (?, (SELECT id FROM plans WHERE name = ?), ?)', p, p, '2026-12-01')
+    openDb(':memory:')
+    const old = new DatabaseSync(file); old.exec('ALTER TABLE users DROP COLUMN kept_terms; PRAGMA user_version = 2'); old.close(); openDb(dir)
+    const of = (email: string) => { const L = limitsFor(userByEmail(email)!); return [L.total_links ?? null, L.links, L.stats_days] }
+    assert.deepEqual(['Free', 'Pro', 'Business'].map(of), [[null, 10, 30], [null, 200, 730], [null, null, 730]])
+    for (const p of ['Free', 'Pro', 'Business']) run('INSERT INTO users (email, plan_id, created_at) VALUES (?, (SELECT id FROM plans WHERE name = ?), ?)', 'new' + p, p, '2026-12-28')
+    assert.deepEqual(['newFree', 'newPro', 'newBusiness'].map(of), [[5, 10, 30], [100, 200, 365], [null, 1000, 730]])
+    run("UPDATE users SET plan_id = (SELECT id FROM plans WHERE name = 'Free') WHERE email = 'Pro'"); assert.deepEqual(of('Pro'), [5, 10, 30])
+  } finally { openDb(':memory:'); fs.rmSync(dir, { recursive: true, force: true }) }
 })
 test('failed links do not use up the allowance', async () => {
   const b = await member(); await make(b, { slug: 'taken' }); await make(b, { slug: 'taken' }); await b.post('/links', { url: 'nope' })

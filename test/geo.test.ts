@@ -103,7 +103,7 @@ test('a database from before this feature is upgraded', () => {
   openDb(dir); run("UPDATE plans SET limits = json_remove(limits, '$.cities')"); saveInternal('x', 'y'); openDb(':memory:')
   const old = new DatabaseSync(path.join(dir, 'qricklinks.db'))
   for (const c of ['region', 'city', 'lat', 'lon']) old.exec(`ALTER TABLE visits DROP COLUMN ${c}`)
-  old.exec('PRAGMA user_version = 1'); old.close(); openDb(dir)
+  old.exec('ALTER TABLE users DROP COLUMN kept_terms'); old.exec('PRAGMA user_version = 1'); old.close(); openDb(dir)
   assert.deepEqual(all('SELECT name, limits FROM plans ORDER BY position').map((p) => [p.name, JSON.parse(p.limits).cities]), [['Free', false], ['Pro', true], ['Business', true]])
   assert.equal(get("SELECT count(*) AS n FROM pragma_table_info('visits') WHERE name IN ('region', 'city', 'lat', 'lon')")!.n, 4); openDb(':memory:')
 })

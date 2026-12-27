@@ -4,7 +4,7 @@ import { billingReady, hasLivePlan } from '../lib/billing.ts'
 import { payload } from '../lib/codes.ts'
 import { all } from '../db.ts'
 import { destination, FORMATS, PALETTE, tagsOf, UTM_FIELDS, type Design, type Link } from '../lib/links.ts'
-import { allowance, COUNT_LABELS, limitsFor, planById, used } from '../lib/plans.ts'
+import { allowance, COUNT_LABELS, isExtra, limitsFor, planById, totalAllowance, used } from '../lib/plans.ts'
 import { mailReady } from '../lib/mail.ts'
 import { money, setting } from '../lib/settings.ts'
 import type { Stats } from '../lib/visits.ts'
@@ -29,7 +29,7 @@ function localWarning(c: Ctx) {
 }
 
 export function linksPage(c: Ctx, o: { links: Link[]; total: number; q: string; tag: string; pageNo: number; draft?: { url?: string; slug?: string } }) {
-  const user = c.get('user')!, a = allowance(user, 'links'), n = allowance(user, 'custom_names'), base = c.get('base'), tags = tagsOf(user)
+  const user = c.get('user')!, a = allowance(user, 'links'), t = totalAllowance(user), n = allowance(user, 'custom_names'), base = c.get('base'), tags = tagsOf(user)
   const pages = Math.ceil(o.total / 50), qs = (p: number) => `/links?${new URLSearchParams({ q: o.q, tag: o.tag, page: String(p) })}`
   const doms = all('SELECT id, host FROM domains WHERE user_id = ? AND verified_at IS NOT NULL', user.id)
   return page(c, {
@@ -41,7 +41,7 @@ export function linksPage(c: Ctx, o: { links: Link[]; total: number; q: string; 
         ${field('Link name', 'slug', o.draft?.slug, { placeholder: 'summer-menu', hint: n.limit == null ? 'Leave blank for three random words' : `${plural(n.left, 'choice')} left this month` })}
         ${field('Title, only you see this', 'title', '', { hint: 'Such as "Window sticker"' })}${field('Tags', 'tags', '', { hint: 'Separate with commas' })}
         ${doms.length ? select('Web address', 'domain_id', '', [['', new URL(base).host], ...doms.map((d): [string, string] => [String(d.id), d.host])]) : ''}</div></details>
-      <p class="meter">${a.limit == null ? 'No limit on new links with your plan.' : `${num(a.left)} of ${num(a.limit)} new links left this month.`} ${a.limit != null && a.left <= 3 ? html`<a href="/pricing" style="color:inherit">Get more</a>` : ''}</p></form>
+      <p class="meter">${t.limit != null && t.left <= a.left ? `You have ${num(t.used)} of the ${plural(t.limit, 'link')} your plan includes.` : a.limit == null ? 'No limit on new links with your plan.' : `${num(a.left)} of ${num(a.limit)} new links left this month.`} ${Math.min(a.left, t.left) <= 3 ? html`<a href="/pricing" style="color:inherit">Get more</a>` : ''}</p></form>
     <div class="page-head"><h1>Links</h1>${user.is_admin || limitsFor(user).monitoring ? html`<form method="post" action="/links/check"><button class="button line small">Check all destinations</button></form>` : ''}</div>
     ${o.total || o.q || o.tag ? html`<form class="toolbar" method="get"><div><label class="sr" for="q">Search links</label><input id="q" type="search" name="q" value="${o.q}" placeholder="Search links"></div>
       ${tags.length ? html`<div><label class="sr" for="tag">Show tag</label><select id="tag" name="tag" data-go><option value="">All tags</option>${tags.map((t) => html`<option ${t === o.tag ? 'selected' : ''}>${t}</option>`)}</select></div>` : ''}<button class="button line small">Search</button>${limitsFor(user).export ? html`<a href="/links/export.csv">Download as spreadsheet</a>` : ''}</form>` : ''}
@@ -135,18 +135,19 @@ export function stylePage(c: Ctx, l: Link, svg: string) {
 
 export function settingsPage(c: Ctx, l: Link, error = '') {
   const user = c.get('user')!, L = limitsFor(user), doms = all('SELECT id, host FROM domains WHERE user_id = ? AND verified_at IS NOT NULL', user.id)
+  const extra = isExtra(user, l.id)
   const lock = L.controls ? '' : html` <a class="lock" href="/pricing">Upgrade</a>`
   return page(c, {
     title: `Settings: ${name(l)}`, nav: 'links', status: error ? 422 : 200, body: html`${linkHead(c, l, 'settings', error ? html`<div class="note bad" role="alert"><p>${error}</p></div>` : '')}
     <form method="post">
       <section class="section"><div><h2>Where it goes</h2><p>Codes you have already printed follow this straight away.</p></div><div>
-        ${field('Web address', 'url', l.url, { required: true, attrs: 'inputmode="url" autocapitalize="off" spellcheck="false"' })}${checkbox('Pause this link', 'paused', l.paused, 'Visitors see a short "not available" page until you turn it back on.')}</div></section>
+        ${extra ? html`<div class="note"><p>You have more links than your plan includes. This one keeps working, but you need to <a href="/pricing">upgrade</a> to change where it goes.</p></div>` : ''}${field('Web address', 'url', l.url, { required: true, attrs: `inputmode="url" autocapitalize="off" spellcheck="false" ${extra ? 'readonly' : ''}` })}${checkbox('Pause this link', 'paused', l.paused, 'Visitors see a short "not available" page until you turn it back on.')}</div></section>
       <section class="section"><div><h2>Name</h2><p>The short code inside the QR never changes, so renaming does not affect anything printed as a code. People using the old name in words will no longer get through.</p></div><div>
         ${field('Link name', 'slug', l.slug, { required: true, attrs: 'autocapitalize="off" spellcheck="false"' })}${field('Title, only you see this', 'title', l.title)}${field('Tags', 'tags', l.tags.replaceAll(',', ', '), { hint: 'Separate with commas' })}
         ${doms.length ? select('Web address to use', 'domain_id', String(l.domain_id ?? ''), [['', new URL(c.get('base')).host], ...doms.map((d): [string, string] => [String(d.id), d.host])], 'Changing this changes the code. Reprint it if you want the new address on it. The old one keeps working.') : ''}</div></section>
       <section class="section"><div><h2>Limits${lock}</h2><p>Stop the link on a date, or ask visitors for a password.</p></div><div>
         <div class="field"><label for="f-exp">Stop working after</label><input id="f-exp" type="datetime-local" name="expires_at" data-utc="${l.expires_at ?? ''}" ${L.controls || l.expires_at ? '' : 'disabled'}></div>
-        ${field('Then send people to', 'expired_url', l.expired_url, { hint: 'Leave blank to show a short message', attrs: L.controls || l.expired_url ? '' : 'disabled' })}
+        ${field('Then send people to', 'expired_url', l.expired_url, { hint: 'Leave blank to show a short message', attrs: extra ? 'readonly' : L.controls || l.expired_url ? '' : 'disabled' })}
         ${field(l.password_hash ? 'Change the password' : 'Password', 'password', '', { hint: l.password_hash ? 'Leave blank to keep the current one' : '', attrs: `autocomplete="new-password" ${L.controls ? '' : 'disabled'}` })}${l.password_hash ? checkbox('Remove the password', 'clear_password', false) : ''}</div></section>
       <section class="section"><div><h2>Campaign labels</h2><p>Added to the address so Google Analytics and similar tools know where the visit came from.</p></div><div class="row">${UTM_FIELDS.map((k) => field(k[0].toUpperCase() + k.slice(1), 'utm_' + k, l.utm[k] ?? '', { placeholder: { source: 'window-sticker', medium: 'qr', campaign: 'summer' }[k] }))}</div></section>
       <section class="section"><div><h2>Product number</h2><p>For packaging. <a href="/guides/product-codes">Do I need this?</a></p></div><div>${field('GTIN', 'gtin', l.gtin, { hint: 'The number under the barcode, 8 to 14 digits', attrs: 'inputmode="numeric"' })}</div></section>
@@ -194,7 +195,7 @@ export function bulkPage(c: Ctx, result?: { made: Link[]; problems: string[] }) 
 }
 
 export function accountPage(c: Ctx, newKey = '') {
-  const user = c.get('user')!, p = planById(user.plan_id)!, L = p.limits, a = allowance(user, 'links')
+  const user = c.get('user')!, p = planById(user.plan_id)!, L = limitsFor(user), a = allowance(user, 'links'), t = totalAllowance(user)
   const pays = all('SELECT * FROM payments WHERE user_id = ? ORDER BY at DESC LIMIT 24', user.id), keys = all('SELECT * FROM api_keys WHERE user_id = ? ORDER BY id DESC', user.id), themes = all('SELECT count(*) AS n FROM themes WHERE user_id = ?', user.id)[0].n
   const row = (label: string, n: number, cap: number | null) => html`<tr><td>${label}</td><td class="r">${cap == null ? `${num(n)}, no limit` : `${num(n)} of ${num(cap)}`}</td></tr>`
   return page(c, {
@@ -203,8 +204,8 @@ export function accountPage(c: Ctx, newKey = '') {
     <section class="section"><div><h2>Plan</h2></div><div><p><strong>${p.name}</strong>${user.sub_amount ? `, ${money(user.sub_amount)} a ${user.sub_interval}` : user.plan_source === 'manual' ? ', set up for you by the site owner' : ''}.
       ${user.sub_ends ? (user.sub_cancelling ? `Ends on ${date(user.sub_ends)}. Your links keep working after that.` : `Renews on ${date(user.sub_ends)}.`) : ''}</p>
       ${user.sub_status === 'past_due' ? html`<div class="note bad"><p>Your last payment did not go through. Update your card to keep your plan.</p></div>` : ''}
-      <table><tr><th>This month</th><th class="r">Used</th></tr>${row(COUNT_LABELS.links, a.used, a.limit)}${row(COUNT_LABELS.custom_names, used(user.id, 'custom_names'), L.custom_names)}${row(COUNT_LABELS.themes, themes, L.themes)}</table>
-      ${user.bonus_links ? html`<p class="hint">Includes ${plural(user.bonus_links, 'bonus link')} a month.</p>` : ''}
+      <table><tr><th>This month</th><th class="r">Used</th></tr>${t.limit == null ? '' : row(COUNT_LABELS.total_links, t.used, t.limit)}${row(COUNT_LABELS.links, a.used, a.limit)}${row(COUNT_LABELS.custom_names, used(user.id, 'custom_names'), L.custom_names)}${row(COUNT_LABELS.themes, themes, L.themes)}</table>
+      ${user.bonus_links ? html`<p class="hint">Includes ${plural(user.bonus_links, 'bonus link')}.</p>` : ''}
       <div class="actions" style="margin-top:1.2rem"><a class="button" href="/pricing">${p.price_month ? 'Change plan' : 'Upgrade'}</a>${user.stripe_customer && billingReady() ? html`<form method="post" action="/billing/portal"><button class="button line">Card, invoices${hasLivePlan(user) ? ' and cancelling' : ''}</button></form>` : ''}</div>
       ${pays.length ? html`<details style="margin-top:1.5rem"><summary>Payments</summary><table>${pays.map((x) => html`<tr><td>${date(x.at)}</td><td class="r">${money(x.amount, x.currency)}</td></tr>`)}</table></details>` : ''}</div></section>
     <section class="section"><div><h2>Your details</h2></div><form method="post" action="/account">${field('Name', 'name', user.name, { attrs: 'autocomplete="name"' })}${field('Email', 'email', user.email, { type: 'email', required: true, hint: mailReady() && !user.verified_at ? 'Not confirmed yet' : '' })}

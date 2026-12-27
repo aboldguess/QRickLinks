@@ -30,6 +30,8 @@ r.post('/admin/users/:id', async (c) => {
     run('UPDATE users SET plan_id = ?, plan_source = ? WHERE id = ?', p.id, p.id === freePlan().id ? 'free' : 'manual', u.id); flash(c, `${u.email} is now on ${p.name}.`)
   } else if (action === 'bonus') {
     run('UPDATE users SET bonus_links = ? WHERE id = ?', Math.min(100000, Math.max(0, Math.trunc(Number(f.text('bonus'))) || 0)), u.id); flash(c, 'Bonus links saved.')
+  } else if (action === 'terms') {
+    run('UPDATE users SET kept_terms = NULL WHERE id = ?', u.id); flash(c, `${u.email} now has the current limits of their plan.`)
   } else if (action === 'password') {
     const temp = randomToken(9); run('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?', await hashPassword(temp), u.id); if (!me) endAllSessions(u.id)
     flash(c, `Temporary password for ${u.email}: ${temp}  Send it to them safely. It is only shown once.`, 'warn')

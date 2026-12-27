@@ -133,14 +133,15 @@ Set the new site up first, then run this. It copies accounts, links, looks and v
 | | Free | Pro | Business |
 | --- | --- | --- | --- |
 | Price | £0 | £9 a month or £90 a year | £29 a month or £290 a year |
-| New links a month | 10 | 200 | No limit |
-| Scan history | 30 days | 2 years | 2 years |
+| Links in total | 5 | 100 | No limit |
+| New links a month | 10 | 200 | 1,000 |
+| Scan history | 30 days | 1 year | 2 years |
 | Own web addresses | 0 | 1 | 10 |
 | Logo, any colour, expiry, passwords, alerts | | Yes | Yes |
 | Towns and cities, once [set up](#towns-and-cities-on-the-map) | | Yes | Yes |
 | Bulk create and API | | | Yes |
 
-Prices, limits and special offers are all editable in Admin, Plans and offers. Printed codes keep working when someone stops paying.
+Prices, limits and special offers are all editable in Admin, Plans and offers. Printed codes keep working when someone stops paying. If they have more links than their plan includes in total, the oldest ones up to that number stay fully editable. The rest still work and can be paused or deleted, but where they go cannot be changed. Accounts made before these limits came in keep their old number of links and length of history for as long as they stay on the same plan. Accounts moved from the old version have no limit in total while they stay on Free.
 
 ## Look after it
 

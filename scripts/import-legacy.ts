@@ -28,6 +28,7 @@ export async function importLegacy(file: string, staticDir?: string) {
   // The old app shipped with a public admin password, so any account still using it must not carry it over.
   const usersToAdd = await Promise.all(users.map(async (u) => ({ ...u, unsafe: await checkPassword('Admin12345', u.password_hash ?? null).catch(() => false) })))
   const ids = new Map<number, number>()
+  const free = freePlan()
   tx(() => {
     for (const u of usersToAdd) {
       if (u.is_admin) { ids.set(u.id, owner.id); continue }
@@ -35,7 +36,7 @@ export async function importLegacy(file: string, staticDir?: string) {
       if (!email) { ids.set(u.id, owner.id); notes.push(`"${u.email ?? u.username}" is not an email address, so that account's links now belong to ${owner.email}.`); continue }
       const existing = userByEmail(email)
       if (existing) { ids.set(u.id, existing.id); continue }
-      const id = Number(run('INSERT INTO users (email, password_hash, google_id, bonus_links, plan_id, created_at) VALUES (?,?,?,?,?,?)', email, u.unsafe ? null : u.password_hash, u.google_id || null, Math.max(0, u.bonus_credits ?? 0), freePlan().id, now()).lastInsertRowid)
+      const id = Number(run('INSERT INTO users (email, password_hash, google_id, bonus_links, kept_terms, plan_id, created_at) VALUES (?,?,?,?,?,?,?)', email, u.unsafe ? null : u.password_hash, u.google_id || null, Math.max(0, u.bonus_credits ?? 0), JSON.stringify({ plan: free.id, total_links: null, links: free.limits.links, stats_days: free.limits.stats_days }), free.id, now()).lastInsertRowid)
       ids.set(u.id, id); count.users++
       if (u.unsafe) notes.push(`${email} used the old default password, so they must reset it.`)
     }

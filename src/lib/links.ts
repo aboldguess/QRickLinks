@@ -1,6 +1,6 @@
 import { all, get, isUniqueError, now, run, tx } from '../db.ts'
 import { hashPassword, type User } from './auth.ts'
-import { limitsFor, LimitError, requireFlag, spend } from './plans.ts'
+import { isExtra, limitsFor, LimitError, requireFlag, spend } from './plans.ts'
 import { setting } from './settings.ts'
 import { shortCode, wordSlug } from './words.ts'
 import { DEFAULT_DESIGN, EYES, PATTERNS } from '../../public/qr-render.js'
@@ -171,6 +171,8 @@ export async function createLink(user: User, input: LinkInput, hosts: string[] =
 
 export async function updateLink(user: User, link: Link, input: LinkInput, hosts: string[] = []) {
   const values = await prepare(user, input, link, hosts)
+  const moved = (['url', 'expired_url'] as const).some((k) => values[k] !== undefined && values[k] !== link[k])
+  if (moved && isExtra(user, link.id)) throw new LimitError('This link is over the number your plan includes, so where it goes cannot be changed. It keeps working as it is. Upgrade to change it, or delete an older link you do not need.')
   tx(() => {
     if (input.slug !== undefined && input.slug.trim().toLowerCase() !== link.slug.toLowerCase()) { values.slug = cleanSlug(input.slug, link.id); spend(user, 'custom_names') }
     if (values.url && values.url !== link.url) Object.assign(values, { health: 'unknown', health_note: '', checked_at: null, page_title: '', preview: null, preview_mime: null })

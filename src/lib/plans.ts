@@ -2,7 +2,7 @@ import { all, get, run, now, tx } from '../db.ts'
 import type { User } from './auth.ts'
 
 export interface Limits {
-  links: number | null; custom_names: number | null; stats_days: number; themes: number | null; domains: number | null
+  total_links?: number | null; links: number | null; custom_names: number | null; stats_days: number; themes: number | null; domains: number | null
   full_colour: boolean; logos: boolean; formats: boolean; controls: boolean; monitoring: boolean; cities: boolean; export: boolean; bulk: boolean; api: boolean
 }
 export interface Plan {
@@ -10,11 +10,11 @@ export interface Plan {
   offer_name: string; offer_month: number | null; offer_year: number | null; offer_on: number; offer_ends: string | null
   limits: Limits; position: number; archived: number
 }
-type Flag = { [K in keyof Limits]: Limits[K] extends boolean ? K : never }[keyof Limits]
+type Flag = { [K in keyof Limits]-?: Limits[K] extends boolean ? K : never }[keyof Limits]
 export type Metric = 'links' | 'custom_names'
 
-export const COUNT_LABELS: Record<'links' | 'custom_names' | 'stats_days' | 'themes' | 'domains', string> = {
-  links: 'New links each month', custom_names: 'Names you choose yourself, each month', stats_days: 'Days of scan history you can see', themes: 'Saved styles', domains: 'Your own web addresses',
+export const COUNT_LABELS: Record<'total_links' | 'links' | 'custom_names' | 'stats_days' | 'themes' | 'domains', string> = {
+  total_links: 'Links in total', links: 'New links each month', custom_names: 'Names you choose yourself, each month', stats_days: 'Days of scan history you can see', themes: 'Saved styles', domains: 'Your own web addresses',
 }
 export const FLAG_LABELS: Record<Flag, string> = {
   full_colour: 'Any colour', logos: 'Your logo in the code', formats: 'Product and industrial barcodes', controls: 'Expiry dates and passwords', monitoring: 'Email when a destination breaks',
@@ -35,7 +35,16 @@ export function price(p: Plan, interval: 'month' | 'year') {
 }
 
 export class LimitError extends Error {}
-export const limitsFor = (user: User): Limits => planById(user.plan_id)!.limits
+const better = (a: number | null, b: number | null) => (a == null || b == null ? null : Math.max(a, b))
+/** What a user may do. Accounts from before the limits were lowered keep the better terms for as long as they stay on that plan. */
+export function limitsFor(user: User): Limits {
+  const now = planById(user.plan_id)!.limits, kept = keptTerms(user)
+  return kept ? { ...now, total_links: kept.total_links, links: better(kept.links, now.links), stats_days: Math.max(kept.stats_days, now.stats_days) } : now
+}
+export function keptTerms(user: User): { plan: number; total_links: null; links: number | null; stats_days: number } | undefined {
+  const kept = user.kept_terms ? JSON.parse(user.kept_terms) : undefined
+  return kept?.plan === user.plan_id ? kept : undefined
+}
 const month = () => now().slice(0, 7)
 export const used = (userId: number, metric: Metric) => get<{ count: number }>('SELECT count FROM usage WHERE user_id = ? AND month = ? AND metric = ?', userId, month(), metric)?.count ?? 0
 
@@ -46,8 +55,23 @@ export function allowance(user: User, metric: Metric) {
   return { limit, used: count, left: limit == null ? Infinity : Math.max(0, limit - count) }
 }
 
+/** How many links a user may have at once. */
+export function totalAllowance(user: User) {
+  const cap = limitsFor(user).total_links
+  const limit = cap == null ? null : cap + user.bonus_links
+  const count = get<{ n: number }>('SELECT count(*) AS n FROM links WHERE user_id = ?', user.id)!.n
+  return { limit, used: count, left: limit == null ? Infinity : Math.max(0, limit - count) }
+}
+/** True for links past the plan's total, newest first. They keep working, but where they go cannot be changed. */
+export function isExtra(user: User, linkId: number) {
+  const { limit } = totalAllowance(user)
+  return limit != null && get<{ n: number }>('SELECT count(*) AS n FROM links WHERE user_id = ? AND id < ?', user.id, linkId)!.n >= limit
+}
+
 export function spend(user: User, metric: Metric) {
   tx(() => {
+    const total = metric === 'links' ? totalAllowance(user) : undefined
+    if (total && total.left < 1) throw new LimitError(`Your plan includes ${total.limit} links in total and you have ${total.used}. They all keep working. Upgrade to add more, or delete one you do not need.`)
     const a = allowance(user, metric)
     if (a.left < 1) {
       throw new LimitError(metric === 'links'
