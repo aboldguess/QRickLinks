@@ -20,6 +20,7 @@ test('the list shows figures and both addresses, and sorts by any of them', asyn
   for (let i = 0; i < 3; i++) await v.go('/' + beta.code)
   await v.go('/' + gamma.slug)
   run("UPDATE visits SET at = '2020-01-01T00:00:00.000Z' WHERE link_id = ? AND id IN (SELECT id FROM visits WHERE link_id = ? LIMIT 2)", beta.id, beta.id)
+  run("UPDATE visits SET at = ? WHERE link_id = ? AND at > '2021'", new Date(Date.now() - 36e5).toISOString(), beta.id)
   const html = await b.text('/links')
   for (const l of [alpha, beta, gamma]) for (const k of [l.slug, l.code]) { assert.ok(html.includes(`href="${HOST}/${k}" target="_blank"`), k); assert.ok(html.includes(`data-copy="${HOST}/${k}"`), k) }
   assert.match(html, /title="Document"/); assert.match(html, /None yet/); assert.match(html, /Just now/)
