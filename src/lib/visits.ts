@@ -49,21 +49,37 @@ export interface Stats {
 interface Row { name: string; code?: string; n: number }
 export interface CityRow { name: string; region: string; country: string; lat: number; lon: number; n: number }
 
+/** The last so many days on this server's clock: when the first one starts, and a name for each. */
+export function lastDays(days: number) {
+  const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - days + 1)
+  const keys = Array.from({ length: days }, (_, i) => {
+    const d = new Date(start); d.setDate(d.getDate() + i)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
+  return { start: start.toISOString(), keys }
+}
+export interface Brief { recent: number; last: string | null; series: number[] }
+/** A few figures for each link on the list, read in one go. */
+export function briefs(ids: number[], days: number) {
+  const { start, keys } = lastDays(days), at = new Map(keys.map((k, i) => [k, i])), list = JSON.stringify(ids)
+  const out = new Map<number, Brief>(ids.map((id) => [id, { recent: 0, last: null, series: keys.map(() => 0) }]))
+  for (const r of all('SELECT link_id, max(at) AS last FROM visits WHERE link_id IN (SELECT value FROM json_each(?)) GROUP BY link_id', list)) out.get(r.link_id)!.last = r.last
+  for (const r of all("SELECT link_id, date(at, 'localtime') AS day, count(*) AS n FROM visits WHERE link_id IN (SELECT value FROM json_each(?)) AND at >= ? GROUP BY link_id, day", list, start)) {
+    const b = out.get(r.link_id)!, i = at.get(r.day); b.recent += r.n
+    if (i !== undefined) b.series[i] = r.n
+  }
+  return out
+}
+
 /** Figures for one link, or for everything a user owns. Cities are only filled in when asked for, because they depend on the plan. */
 export function stats(scope: { linkId: number } | { userId: number }, days: number, withCities = false): Stats {
-  const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - days + 1)
+  const { start, keys } = lastDays(days)
   const where = 'linkId' in scope ? 'link_id = ?' : 'link_id IN (SELECT id FROM links WHERE user_id = ?)'
-  const args = ['linkId' in scope ? scope.linkId : scope.userId, start.toISOString()]
+  const args = ['linkId' in scope ? scope.linkId : scope.userId, start]
   const W = `FROM visits WHERE ${where} AND at >= ?`
   const t = get(`SELECT count(*) AS total, coalesce(sum(kind = 'scan'), 0) AS scans, count(DISTINCT visitor) AS uniq ${W}`, ...args)
   const byDay = new Map(all(`SELECT date(at, 'localtime') AS day, sum(kind = 'scan') AS scans, sum(kind = 'click') AS clicks ${W} GROUP BY day`, ...args).map((r) => [r.day, r]))
-  const series: Stats['series'] = []
-  for (let i = 0; i < days; i++) {
-    const d = new Date(start); d.setDate(d.getDate() + i)
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    const r = byDay.get(key)
-    series.push({ day: key, scans: r?.scans ?? 0, clicks: r?.clicks ?? 0 })
-  }
+  const series = keys.map((day) => ({ day, scans: byDay.get(day)?.scans ?? 0, clicks: byDay.get(day)?.clicks ?? 0 }))
   const hours = Array<number>(24).fill(0)
   for (const r of all(`SELECT CAST(strftime('%H', at, 'localtime') AS INTEGER) AS h, count(*) AS n ${W} GROUP BY h`, ...args)) hours[r.h] = r.n
   const group = (col: string) => all<Row>(`SELECT ${col} AS name, count(*) AS n ${W} GROUP BY ${col} ORDER BY n DESC, name`, ...args)

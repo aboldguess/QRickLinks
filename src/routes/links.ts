@@ -3,16 +3,16 @@ import { Hono } from 'hono'
 import { all, get, isUniqueError, now, run } from '../db.ts'
 import { randomToken, tooMany } from '../lib/auth.ts'
 import { codeSvg, linkSvg, payload, toPng } from '../lib/codes.ts'
-import { checkLink, suggestFix } from '../lib/health.ts'
-import { cleanDesign, createLink, deleteLink, InputError, listLinks, ownLink, updateLink, UTM_FIELDS, type Design, type Link, type LinkInput } from '../lib/links.ts'
+import { checkLink, lookSoon, suggestFix } from '../lib/health.ts'
+import { cleanDesign, cleanSort, createLink, deleteLink, InputError, listLinks, ownLink, updateLink, UTM_FIELDS, type Design, type Link, type LinkInput } from '../lib/links.ts'
 import { oldHosts } from '../lib/settings.ts'
 import { CREDIT_TEXT } from '../lib/geo.ts'
 import { LimitError, limitsFor, requireFlag } from '../lib/plans.ts'
 import { goesTo, MAX_ITEMS, MAX_RULES } from '../lib/pages.ts'
-import { stats, taps } from '../lib/visits.ts'
+import { briefs, lastDays, stats, taps } from '../lib/visits.ts'
 import { bulkPage, domainsPage, linkBase, linksPage, newPage, pageEditor, resultsPage, settingsPage, stylePage, stylesPage } from '../views/app.ts'
 import type { Ctx, Env } from '../views/layout.ts'
-import { asTeam, csv, flash, form, needUser, ourHosts, parseCsv } from './helpers.ts'
+import { asTeam, back, csv, flash, form, needUser, ourHosts, parseCsv } from './helpers.ts'
 
 export const linkRoutes = new Hono<Env>()
 const r = linkRoutes
@@ -20,11 +20,12 @@ for (const p of ['/links', '/links/*', '/styles', '/styles/*', '/domains', '/dom
 const mine = (c: Ctx) => ownLink(c.get('user')!, Number(c.req.param('id')))
 
 const list = (c: Ctx, draft?: { url?: string; slug?: string }) => {
-  const q = (c.req.query('q') ?? '').trim(), tag = c.req.query('tag') ?? '', at = (p: number) => listLinks(c.get('user')!, { q, tag, offset: (p - 1) * 50 })
+  const q = (c.req.query('q') ?? '').trim(), tag = c.req.query('tag') ?? '', sort = cleanSort(c.req.query('sort')), days = Math.min(30, limitsFor(c.get('user')!).stats_days), since = lastDays(days).start, at = (p: number) => listLinks(c.get('user')!, { q, tag, sort, since, offset: (p - 1) * 50 })
   let pageNo = Math.max(1, Math.trunc(Number(c.req.query('page'))) || 1), found = at(pageNo)
   // Past the end, such as after deleting the last link on a page: show the last page there is.
   if (!found.links.length && found.total) found = at(pageNo = Math.ceil(found.total / 50))
-  return linksPage(c, { ...found, q, tag, pageNo, draft })
+  lookSoon(found.links)
+  return linksPage(c, { ...found, q, tag, sort, days, briefs: briefs(found.links.map((l) => l.id), days), pageNo, draft })
 }
 r.get('/links', (c) => list(c, { url: c.req.query('url') }))
 /** Looks at the destination in the background, so making a link is instant. */
@@ -95,7 +96,7 @@ r.post('/links/:id{[0-9]+}/check', async (c) => {
 })
 r.get('/links/:id{[0-9]+}/preview', (c) => {
   const l = mine(c), p = l && get('SELECT preview, preview_mime FROM links WHERE id = ?', l.id)
-  return p?.preview ? c.body(p.preview, 200, { 'Content-Type': p.preview_mime, 'Cache-Control': 'private, max-age=300' }) : c.notFound()
+  return p?.preview ? c.body(p.preview, 200, { 'Content-Type': p.preview_mime, 'Cache-Control': c.req.query('v') ? 'private, max-age=86400' : 'private, max-age=300' }) : c.notFound()
 })
 
 r.get('/links/:id{[0-9]+}/style', (c) => { const l = mine(c); return l ? stylePage(c, l, linkSvg(l, linkBase(l, c.get('base')))) : c.notFound() })
@@ -166,7 +167,14 @@ r.post('/links/:id{[0-9]+}/settings', async (c) => {
     return settingsPage(c, { ...l, url: input.url ?? l.url, rules: (input.rules as Link['rules'] | undefined)?.filter((r) => r.url || r.device || r.country || r.from || r.to) ?? l.rules, slug: f.text('slug'), title: f.text('title'), tags: f.text('tags'), paused: f.on('paused') ? 1 : 0, gtin: f.text('gtin'), utm: input.utm!, expired_url: input.expired_url ?? l.expired_url, expires_at: input.expires_at !== undefined ? input.expires_at : l.expires_at }, e.message)
   }
 })
-r.post('/links/:id{[0-9]+}/delete', (c) => { const l = mine(c); if (!l) return c.notFound(); deleteLink(l); flash(c, `${l.title || l.slug} is deleted.`); return c.redirect('/links') })
+r.post('/links/:id{[0-9]+}/delete', (c) => { const l = mine(c); if (!l) return c.notFound(); deleteLink(l); flash(c, `${l.title || l.slug} is deleted.`); return toList(c) })
+/** Back to the list, sorted and filtered as it was. */
+const toList = (c: Ctx) => { const from = back(c); return c.redirect(from.startsWith('/links?') ? from : '/links') }
+r.post('/links/:id{[0-9]+}/pause', async (c) => {
+  const l = mine(c); if (!l) return c.notFound()
+  const paused = (await form(c)).on('paused'); await updateLink(c.get('user')!, l, { paused })
+  flash(c, paused ? `${l.title || l.slug} is paused. Visitors see a short "not available" page until you turn it back on.` : `${l.title || l.slug} is working again.`); return toList(c)
+})
 
 function checkThemeRoom(c: Ctx) {
   const user = c.get('user')!, cap = limitsFor(user).themes

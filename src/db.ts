@@ -69,6 +69,9 @@ CREATE TABLE invites (id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERE
 ALTER TABLE sessions ADD COLUMN account_id INTEGER;
 UPDATE plans SET limits = json_set(limits, '$.pages', CASE WHEN price_month = 0 AND price_year = 0 THEN 1 WHEN name = 'Business' THEN 50 ELSE 10 END, '$.seats', CASE WHEN name = 'Business' THEN 10 ELSE 1 END,
   '$.routing', json(CASE WHEN price_month > 0 OR price_year > 0 THEN 'true' ELSE 'false' END), '$.unbranded', json(CASE WHEN price_month > 0 OR price_year > 0 THEN 'true' ELSE 'false' END));
+`, `
+ALTER TABLE links ADD COLUMN preview_icon INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE links ADD COLUMN preview_tried INTEGER NOT NULL DEFAULT 0;
 `]
 
 export function openDb(dataDir: string) {
